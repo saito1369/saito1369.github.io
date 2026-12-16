@@ -1,0 +1,312 @@
+# -*- mode: org; coding: utf-8 -*-
+#+TITLE: thing-at-point を応用したファイルの検索
+#+EXPORT_FILE_NAME: 2017-06-01-134010
+#+HUGO_CUSTOM_FRONT_MATTER: :url "/blog/2017-06-01-134010.html" :archives '("2017/06")
+#+HUGO_LASTMOD: 2018-11-21
+#+AUTHOR: saito1369
+#+STARTUP: overview hidestars hideblocks
+#+PRIORITY: header-args :results output :exports both
+#+OPTIONS: TeX:t LaTeX:t skip:nil d:nil todo:t pri:nil tags:not-in-toc \n:t ^:nil
+#+DATE: 2017-06-01
+# File Created: <2016-06-28 Tue 13:40>\\
+# Last Updated: <2018-11-21 Wed 20:51>
+#+HUGO_CATEGORIES: elisp clmemo
+#+SETUPFILE: ./setupfile.org
+
+{{{more}}}
+
+* はじめに
+  私はここ 10 年ほど, 普段の業務日誌を ChangeLog メモで書いている.
+  シンプルな形式なので自分で色々加工が出来るし, 1 ファイルなので管理も楽で気にいっている.
+  一時期 org-mode でメモをとろうかなと思って色々やってみたこともあったが, 結局続かなかった.
+  自分にとって, やっぱり母艦となるメモは 1 つのファイルにしておくのが性にあってると思った.
+
+* 問題点
+  メモは 1 つのファイルが良いとは言え, 作業自身はいろんなところでやるわけで, その場所を忘れないように書いておくことがある.
+  あるいは「メモ」では書ききれない「文書」を org-mode 等で書いてその場所を書いておくこともある.
+  以下のような感じである.
+
+  #+caption: ある日の ChangeLog めも
+  #+begin_src mac
+    2016-06-28 (Tue)  Taro YAMADA  <taro@example.jp>
+
+       * 設定 elisp の変更 [elisp][setup]: find-file
+       (file: ~/.emacs.d/inits/51-file.el)
+       上記ファイルを変更して fugafuga 出来るようにした.
+
+       * hogehoge 開発 [log]: 進捗確認
+       (file: /work/foo/bar/hogehoge.py)
+
+       * ○○の改善案 [foo][log]: 文書下書きの作成
+       (file: /work/doc/2016/foo.org)
+       あす 4 章目の修正を行う.
+       文字数のチェック.
+  #+end_src
+
+  作成したファイルのある場所を書いておくことで, 作業場所を確認すると共に必要なファイルをさっさと取り出すことが出来る.
+  ここから M-x find-file-at-point で直接ファイルが開ける.
+
+  例えば hogehoge.pl というプログラムを書いたらその場所をメモしておく.
+  #+caption: ファイルのありかを確認する筆者
+  #+begin_example
+    $: pwd
+       /work/theme/
+    $: ls
+       hogehoge.pl
+  #+end_example
+
+  #+caption: hogehoge.pl の場所を ChangeLog に抜かりなくメモる筆者
+  #+begin_src mac
+    2016-06-28 (Tue)  Taro YAMADA  <taro@example.jp>
+
+       * theme 開発 [log]: 一応完成
+       (file: /work/theme/hogehoge.pl)
+  #+end_src
+
+  しかし私の場合, ファイルのパスは結構変わることも多いのだ.
+  例えば, 最初は場所として /work/theme で問題なかったものの,
+  後日 version2 のデータがやってきたので
+  最初のやつは version1 以下に置いておきたい, ということがあったり.
+
+  version1 のデータ用プログラム hogehoge.pl は version1 という directory を作ってそこに入れとこう.
+  #+caption: version01 ディレクトリを作ってそこにプログラムを移動する筆者
+  #+begin_example
+    $: pwd
+       /work/theme/
+    $: mkdir version01
+    $: mv hogehoge.pl version01/
+  #+end_example
+
+  パスが変わってしまうと, ChangeLog との整合性が保てなくなってしまう！！
+  directory の構成を変える度に一々 ChangeLog の該当部分を探して修正をするのはめんどくさすぎるし.
+  #+caption: ファイルのあるパスが変わってしまい整合性がとれなくなってしまったメモファイル
+  #+begin_src mac
+    2016-06-28 (Tue)  Taro YAMADA  <taro@example.jp>
+
+       * theme 開発 [log]: 一応完成
+       (file: /work/theme/hogehoge.pl)
+  #+end_src
+
+  どーしたらいいんだろう...
+  と思って色々探してみましたが問題を解決してくれそーなプログラムは落ちてないようだった.
+
+* 解決策
+  ファイルを移動したらそれに連動して ChangeLog のリンクの内容を変える.
+  そんな魔法のようなことが出来れば超ナイスなのだが,
+  やっぱ無理っぽいんじゃないかなぁと思ったので,
+  以下のように動くプログラムを作ることでお茶を濁すことにする.
+
+  1. ChangeLog のリンク部分からパスを抽出し, その存在をチェックする.
+  2. 抽出したパスにファイルが存在すればファイルの存在を示して終了する.
+  3. 無ければその近辺のディレクトリを探して同名のファイルがあるかどうか検索.
+  4. 同名のファイルがあればそのパスに ChangeLog を書き換える.
+  注: ChangeLog めも上じゃなくても使えるようにしたい.
+
+* elisp プログラム
+  ChangeLog 上に書いてあるファイルが無ければその近辺の dir を探して,
+  同名のファイルを探してくれる elisp プログラムを色々調べながらつくってみた.
+  以下の 3 つの関数を導入する.
+  ChangeLog 上じゃなくても動くかと思う.
+  #+begin_src emacs-lisp -n
+    (ffap-bindings)
+    ; main function
+    (defun search-file-at-point-with-dir-search()
+      (interactive)
+      (let* (
+             ;; カーソル上のファイル名らしき文字列をとる
+             (my-path  (thing-at-point 'filename))           ;; fname with dir
+             ;; (最初の位置, 最後の位置)をリストで取得
+             (bounds   (bounds-of-thing-at-point 'filename))
+             (my-dir   nil)
+             (my-pdir  nil)  ;; 親 directory
+             (my-fname nil)
+             (stt      nil)
+             (end      nil)
+             )
+        (setq stt      (car bounds))
+        (setq end      (cdr bounds))
+        (setq my-dir   (file-name-directory    my-path)) ;; dir name
+        (setq my-fname (file-name-nondirectory my-path)) ;; file name
+        ;(y-or-n-p (message "my-path =%s" my-path))
+        ;; 親 dir でも検索(dir が二つずれてるときも対処するように
+        (setq my-pdir  (file-name-directory    (directory-file-name my-dir)))
+        ;(y-or-n-p (message "my-path =%s" my-path))
+        (cond
+         ;; ファイルが存在してれば開く
+         ;((file-exists-p    my-path) (find-file my-path))
+         ;; やっぱ開くのはやめて存在を主張して終了
+         ((file-exists-p    my-path) (message "file %s exists" my-path))
+         ;; ファイルが存在してなくて dir があれば検索
+         ((file-directory-p my-dir)  (my-search-path-file my-dir  my-fname stt end))
+         ;; my-dir が存在してなくてももう少し頑張る. 親 dir があれば検索をする.
+         ((file-directory-p my-pdir) (my-search-path-file my-pdir my-fname stt end))
+         ;; 親 dir も存在してなければ諦めて試合終了
+         (t (message "dir %s is not found" my-dir))
+         )
+        )
+      )
+  #+end_src
+
+  #+begin_src emacs-lisp -n
+    (defun my-search-path-file(my-dir my-fname stt end)
+      (let ((files    nil)
+            (fpath    nil)
+            (maxdepth nil)
+            (home-dir (substitute-in-file-name "$HOME")) ;; see clmemo.el
+            )
+        ;; 調査する dir の深さを minifuffer から入れたければ
+        ;(setq maxdepth (string-to-number (read-string "depth:" "3" nil "3")))
+        (setq maxdepth 3)
+        ;; 条件にあうファイルをリストで取り出す
+        (setq files    (directory-files-recursive my-dir my-fname maxdepth nil))
+        ;; 最初のファイルを取り出して, $HOME -> "~" に変更
+        (setq fpath    (replace-regexp-in-string home-dir "~" (car files)))
+        ;; 書き直し
+        (save-excursion
+          (delete-region stt end)
+          (goto-char stt)
+          (insert fpath)
+          )
+        )
+      )
+  #+end_src
+
+  directory-files-recursive は以下の URL から拾ってきた.
+  #+begin_src emacs-lisp -n
+    ;; Recursively listing directories in elisp - turingMachine
+    ;; http://turingmachine.org/bl/2013-05-29-recursively-listing-directories-in-elisp.html
+    (defun directory-files-recursive(directory match maxdepth ignore)
+      (let* ((files-list '())
+             (current-directory-list (directory-files directory t))
+             )
+        ;; while we are in the current directory
+        (while current-directory-list
+          (let ((f (car current-directory-list)))
+            (cond
+             ((and
+               ignore ;; make sure it is not nil
+               (string-match ignore f))
+               ; ignore
+              nil
+              )
+             ((and
+               (file-regular-p f)
+               (file-readable-p f)
+               (string-match match f))
+              (setq files-list (cons f files-list))
+              )
+             ((and
+               (file-directory-p f)
+               (file-readable-p f)
+               (not (string-equal ".." (substring f -2)))
+               (not (string-equal "." (substring f -1)))
+               (> maxdepth 0))
+              ;; recurse only if necessary
+              (setq files-list (append files-list (directory-files-recursive f match (- maxdepth -1) ignore)))
+              ;(setq files-list (cons f files-list))
+              )
+             (t)
+             )
+            )
+          (setq current-directory-list (cdr current-directory-list))
+          )
+        files-list
+        )
+      )
+  #+end_src
+
+* 使い方例
+  #+caption: ChangeLog メモに書いてある file のありか(既にここにはないんだけど)
+  #+begin_src mac
+    (file: /work/theme/hogehoge.pl)
+  #+end_src
+  パス名がある場所にカーソルがある状態で M-x search-file-at-point-with-dir-search
+  もしファイルがあれば "/work/theme/hogehoge.el exists." というメッセージを書いて終わる.
+  無ければ周辺の dir を探して hogehoge.pl が存在すれば
+  #+caption: 修正後
+  #+begin_src mac
+    (file: /work/theme/version1/hogehoge.pl)
+  #+end_src
+  のようにメモを書き換えてくれます.
+  探しても無ければ "not found" と書いて何もしません(のでその場合は手動で何とかするしかない...).
+
+  注意点: dir を探して最初に見つかった hogehoge.pl の場所を返す仕様になっている.
+  /work/theme/version0/hogehoge.pl とか /work/theme/version1/hogehoge.pl とかがある場合は, 実際には一意に特定出来ていない.
+  先に見つかった方を書き出す.
+
+* elisp 書き方めも
+  #+caption: 親 dir を取得
+  #+begin_src emacs-lisp
+    (setq pdir (file-name-directory (directory-file-name dir)))
+    ;; dir                   = /foo/bar/hoge/
+    ;; /foo/bar/hoge         = (directory-file-name dir)
+    ;; /foo/bar/             = (file-name-directory "/foo/bar/hoge")
+  #+end_src
+
+  #+caption: minibuffer から入れた文字列を数値へ変更する
+  #+begin_src emacs-lisp
+    (setq hoge (read-string "prompt:" default値 nil 何も入れなかたときの値))
+    (setq num  (string-to-number hoge)) ;; 数値にする
+  #+end_src
+
+  #+caption: カーソルにある文字列を取得
+  #+begin_src emacs-lisp
+    ;; (file: /work/theme/hogehoge.pl)
+    ;; 'filename にすると, 最後の ")" はとっていい感じでファイル名を取り出せる
+    (setq    st  (thing-at-point           'filename))
+    (setq bounds (bounds-of-thing-at-point 'filename))
+  #+end_src
+
+  #+caption: ffap-file-at-point で文字列を取得する際には, ファイルの存在を確認している.
+  #+begin_src emacs-lisp
+    ;; カーソルは /foo/bar/hoge/file.pptm の上にあって,
+    ;; /foo/bar/hoge 以下には実際は file.pptm というファイルが無い場合には
+    (setq fname (ffap-file-at-point))
+    ;; fname="/foo/bar/hoge/" となる.
+  #+end_src
+
+  #+caption: リスト dir-list を書き出したいときは, そのまま書き出せばよい.
+  #+begin_src emacs-lisp
+    (message "%s" dir-list)
+  #+end_src
+
+* 参照 URL
+  ChangeLog memo
+  [[http://0xcc.net/unimag/1/][横着プログラミング 第1回: Unixのメモ技術]]
+  [[http://masui.org.s3.amazonaws.com/6/4/64dbe7ef223e73dc9eec1805dd514353.pdf][ChangeLogメモによる自分データベースの構築]]
+  clmemo
+  [[https://at-aka.blogspot.jp/p/change-log.html][clmemo@aka: Change Log メモを試してみよう]]
+  chalow
+  [[http://chalow.org/][chalow - CHAngeLog On the Web]]
+  [[http://chalow.net/][たつをの ChangeLog]]
+  quasi-howm
+  [[https://at-aka.blogspot.jp/2005/06/changelog-howm-quasi-howm.html][clmemo@aka: ChangeLog メモで Howm を使う quasi-howm |ChangeLogメモ|Howm|Emacs|]]
+  私は大きなメモは quasi-howm を利用して書いてます
+  (howm の中で org-mode 形式でかいています. howm の機能はほとんど使ってません).
+
+  emacs-lisp 関連
+  ディレクトリ上位方向へ進む際のイディオム - syohex’s diary
+  (url: http://syohex.hatenablog.com/entry/20121008/1349681293)
+  GNU Emacs Lispリファレンスマニュアル: String Conversion
+  (url: http://www.geocities.co.jp/SiliconValley-Bay/9285/ELISP-JA/elisp_76.html)
+  GNU Emacs Lispリファレンス・マニュアル: 27. 位置
+  (url: http://www.fan.gr.jp/~ring/doc/elisp_19/elisp-jp_29.html)
+  GNU Emacs Lisp Reference Manual - ファイルに関する情報
+  (url: http://flex.phys.tohoku.ac.jp/texi/eljman/eljman_154.html)
+  再帰的に file を探す elisp プログラム
+  Recursively listing directories in elisp - turingMachine
+  (url: http://turingmachine.org/bl/2013-05-29-recursively-listing-directories-in-elisp.html)
+  cond の使い方
+  GNU Emacs Lispリファレンスマニュアル: 9. 制御構造
+  (url: http://www.fan.gr.jp/~ring/doc/elisp_20/elisp_10.html)
+  その他参考 URL:
+  Emacs Lisp デバッグ — ありえるえりあ
+  (url: http://dev.ariel-networks.com/articles/software-design-200802/elisp-debug/)
+  カーソル位置の情報で遊ぼう。 - 日々、とんは語る。
+  (url: http://d.hatena.ne.jp/tomoya/20101213/1292166026)
+  [Home] Thing At Point
+  (url: https://www.emacswiki.org/emacs/ThingAtPoint)
+  GNU Emacs Lisp Reference Manual - ファイルに関する情報
+  (url: http://flex.phys.tohoku.ac.jp/texi/eljman/eljman_154.html)
+  GNU Emacs Lispリファレンスマニュアル: ファイル
+  (url: http://www.bookshelf.jp/texi/elisp-manual-20-2.5-jp/elisp_25.html#SEC385)

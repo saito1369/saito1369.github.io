@@ -1,0 +1,18 @@
+# -*- mode: org; coding: utf-8 -*-
+#+TITLE: はじめに
+#+EXPORT_FILE_NAME: 2017-01-01-first
+#+HUGO_CUSTOM_FRONT_MATTER: :url "/blog/2017-01-01-first.html" :archives '("2017/01")
+#+HUGO_LASTMOD: 2018-02-21
+#+AUTHOR: saito1369
+#+STARTUP: overview hidestars hideblocks logdone
+#+PRIORITY: header-args :results output :exports both
+#+DATE: 2017-01-01
+# File Created: <2017-01-01 Sun 12:50>\\
+# Last Updated: <2018-02-21 Wed 18:56>
+#+HUGO_CATEGORIES: misc
+#+SETUPFILE: ./setupfile.org
+
+以前から自分が困った時用に応急処置的につくっていた学習記録などを,
+まとめてここに置いておく.
+学習をきろくした日が File Created の日時で,
+まとめ用に色々修正した最終日が Last Updated の日時になっている.

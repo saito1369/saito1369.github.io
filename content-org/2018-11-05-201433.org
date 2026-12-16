@@ -1,0 +1,463 @@
+# -*- mode: org; coding: utf-8 -*-
+#+TITLE: CHARMM-GUI 使い方まとめ
+#+EXPORT_FILE_NAME: 2018-11-05-201433
+#+HUGO_CUSTOM_FRONT_MATTER: :url "/blog/2018-11-05-201433.html" :archives '("2018/11")
+#+HUGO_LASTMOD: 2019-07-04
+#+AUTHOR: saito1369
+#+STARTUP: overview hidestars hideblocks
+#+PRIORITY: header-args :results output :exports both
+#+OPTIONS: TeX:t LaTeX:t skip:nil d:nil todo:t pri:nil tags:not-in-toc \n:t ^:nil
+#+DATE: 2018-11-05
+# File Created: <2018-11-05 Mon 20:14>\\
+# Last Updated: <2019-07-04 Thu 15:44>
+#+HUGO_CATEGORIES: md perl
+#+SETUPFILE: ./setupfile.org
+
+CHARMM-GUI を使って MD 計算用の構造をさくっと作る.
+
+{{{more}}}
+
+* はじめに
+  MD (Molecular Dynamics) 計算を行うプログラムの主なもの(自分が知ってるもの).
+  - maestro/desmond (Academic Free)
+  - gromacs
+  - namd
+  - amber (free 版では CPU のみ)
+  - cosgene
+
+** maestro/desmond
+   今の一押しは  [[https://www.deshawresearch.com/resources_desmond.html][maestro/desmond]] .
+   maestro は PDB データの準備から MD 計算用の構造の作成(水素付加したりとか, 周りに水入れたりとか, 足りない部分補ったりとか),
+   望みの MD 計算を行うまでの支援を行ってくれる GUI 部分.
+   desmond は MD 計算を実際に行うエンジン部分.
+   GUI で構造を作っていけるのでわかりやすくてよい.
+   手順どおりにやってけばいいので割と簡単.
+   手順を script に書いて自動で計算させる事もできる.
+   GPU を使えば計算はめちゃくちゃ速い. 速すぎてほんとに出来たのかよと思うほどである.
+   糖鎖とかリガンドとか色々ついてても基本自動でよしなにやってくれる.
+   素晴らしすぎる.
+
+   しかしこれは academic free なのである. そして free 版では使えない機能が結構あったりする.
+   商用版と free 版では使える力場も異なる.
+   マニュアルにこの機能は使えないって明示的に書いてないこともある.
+   やってみてエラーが出てはじめて使えないってわかったりもする.
+   その辺微妙に不親切な感じ.
+
+   純粋な academic 研究ならこれを使うのがいいと思う.
+   どれくらい五月蝿く言われるのかわからないがお金が絡むような場合は避けるのが無難か.
+
+   もしくは [[https://www.schrodinger.com/jp/desmond][Schrodinger 社]] から一式を購入するか.
+
+   買い方よくわかんないけど...
+   日本語の HP が表紙しかないようだ.
+   login するために request new password を何度か申請してみたが返事がなかった.
+
+** gromacs
+   次のおすすめは [[http://www.gromacs.org/][gromacs]] である.
+
+   gromacs は蛋白質だけの計算をするんであれば全く問題なく使える.
+
+   ligand がある場合は [[https://www.ccpn.ac.uk/v2-software/software/ACPYPE-folder][acpype]] を使えばよい.
+
+   amber で amber 力場でのファイルを作成して acpype で gromacs に [[http://ambermd.org/tutorials/pengfei/index.htm][変換]] でもいい.
+
+   計算速度は, desmond よりは 3 倍位遅い印象(GPU 使用時).
+   もうちょっと速くなってくれればなぁと思う今日このごろである.
+
+   リガンド的な化合物がある場合は acpype を使えばいいけど, 糖鎖とかがある場合(糖鎖がアミノ酸に共有結合してる)は色々と難しいようだ.
+   量子化学計算のプログラムが無いと出来ないっぽい. 例えば Gaussian とか. お金が無いので使ったことないけど [[http://blog.livedoor.jp/ag_plusplus/archives/68324049.html][何かムズかしそう]].
+   GAMESS とか Firefly とかいう freeware をインストールして使ってみたり, [[http://upjv.q4md-forcefieldtools.org/REDServer-Development/upload-log.php][R.E.D. Server]] で計算させてみたり,
+   aspype で出来ないかなと思って頑張ってやってみたこともあったが結局よくわかんなかった.
+
+   gromacs 上で糖鎖入れた状態で MD 計算をさくっと出来ないもんかなぁ.
+
+** やりたいこと
+   ここでやりたいことは以下である:
+   gromacs(及びそのほかの MD 計算プログラム)で使う構造ファイルの作成を出来るだけ簡単に行いたい.
+   特に糖鎖のようなアミノ酸じゃない化合物が本体の蛋白質に共有結合してるような場合でも何とか簡単に出来ないもんだろうか.
+
+   色々調べてたら
+   [[http://bit.ly/2yE89EK][How can I generate input files for MD simulations, performed in Gromacs, Namd and Charmm?]]
+   というサイトから
+   [[http://www.charmm-gui.org/][CHARMM-GUI]] とかいうめちゃ便利そうなサイトを見つけた.
+
+   色々と自動でやってくれるっぽい？ 求めてるのはこれかも？
+
+
+* この文書の目的
+  - CHARMM-GUI の使い方を自分が後で思い出せるように解説しておくこと.
+  - すぐに使えるように script を整備しておくこと.
+  - 各々の MD プログラムで, production run までの注意点/修正点等を記録しておくこと.
+
+
+* CHARMM-GUI の使い方
+  基本的には書いてある通りにやればいい.
+  準備しておくのは, MD simulation を行いたい系の PDB ファイル(あるいは PDB ID)のみである.
+
+** 表紙
+   表紙は以下のような感じである(2018/11/15 現在)
+   http://www.charmm-gui.org/
+
+   [[file:../static/blog/dat/img/2018-11-05-201433-01index_html.png]]
+
+   左側の Input Generator をクリックして次へ行く.
+** Input Generator
+   [[file:../static/blog/dat/img/2018-11-05-201433-02input_generator.png]]
+
+   左側の Quick MD Simulator をクリックして次へ行く.
+
+** Quick MD Simulator
+   [2019-07-04 Thu] 追記 Solvation Builder という名前に変わってる. Solvator + Quick MD Simulator => Solvation Builder?
+   基本的なやり方は同じようだ.
+
+   [[file:../static/blog/dat/img/2018-11-05-201433-03qmd_simulator01.png]]
+
+   下の方に PDB ID や PDB ファイルを入れるところがある.
+
+   [[file:../static/blog/dat/img/2018-11-05-201433-04qmd_simulator02.png]]
+
+   ここで使う PDB ファイルをアップロードする.
+   水素はなくても良い(default では付け直すので [2019-02-13 Wed] 追記: 水素が無いと化合物の自動同定が難しくなるのでやっぱつけといたほうがいい).
+   wild type でいい(mutation を設定するところがあるので).
+
+   Nest Step: Select Model/Chain をクリックして次へ行く.
+
+** Model/Chain Selection
+
+   [[file:../static/blog/dat/img/2018-11-05-201433-05manu_pdb.png]]
+
+   PDB ファイルの解析結果が示される. どの部分構造を使うかチェックを入れる. default では全部使う.
+
+   Nest Step: Manipulate PDB をクリックして次へ.
+
+** Manipulate PDB
+
+   [[file:../static/blog/dat/img/2018-11-05-201433-06generate_pdb.png]]
+
+   default では元々ついてる CAP(ACE など), 水素とかは一旦外されるっぽい(？)
+   アップロードした PDB ファイルについてる(自分でつけておいた)水素を使いたければ Preserve hydrogen coordinates にチェックを入れるとよい.
+   Terminal group patching には default でチェックがついてる. 外さなくていいかと思う.
+   Protonation, Disulfide Bonds, Mutation 等はチェックを入れれば選択肢が出てくる.
+   Disulfide Bonds は指定しなくてもある程度は自動で認識してくれてるようだ.
+
+   これらの設定をした後 PDB ファイルを作成し直す.
+   Next Step: Generate PDB をクリック.
+
+** Computed Energy
+
+   [[file:../static/blog/dat/img/2018-11-05-201433-07solvate.png]]
+
+   計算結果を確認する. たまに Energy にありえん値が入ってることがあるので注意.
+   結果が変であれば最初からやり直す.
+
+   遭遇した変な計算結果の例:
+   #+begin_example
+     ENER ENR:  Eval#     ENERgy      Delta-E         GRMS
+     ENER INTERN:          BONDs       ANGLes       UREY-b    DIHEdrals    IMPRopers
+     ENER CROSS:           CMAPs        PMF1D        PMF2D        PRIMO
+     ENER EXTERN:        VDWaals         ELEC       HBONds          ASP         USER
+     ENER IMAGES:        IMNBvdw       IMELec       IMHBnd       RXNField    EXTElec
+      ----------       ---------    ---------    ---------    ---------    ---------
+     ENER>        0  0.34485E+67  0.00000E+00  0.50297E+04
+     ENER INTERN>    11447.85374   1251.81849    848.71042   3924.08889      7.92236
+     ENER CROSS>        41.52221      0.00000      0.00000      0.00000
+     ENER EXTERN>    0.34485E+67  0.24339E+08  0.00000E+00  0.00000E+00  0.00000E+00
+     ENER IMAGES>   202108.80212   -624.50570      0.00000      0.00000      0.00000
+      ----------       ---------    ---------    ---------    ---------    ---------
+   #+end_example
+
+   0.34485E+67 とか.
+
+** Waterbox Size Options
+   基本 default で良いかと思う.
+   Rectaugular 以外にも選択肢がいくつかある.
+** Add ions
+   default で問題ないと思うが自分は KCl -> NaCl に変更してる.
+
+   ここまで設定が終わったら Next Step: Solvate Molecule をクリックする.
+   しばらく(結構)時間がかかる.
+
+** System Size
+   [[file:../static/blog/dat/img/2018-11-05-201433-08pboundary.png]]
+
+   そのまま次に行こう.
+   Next Step: Setup Periodic Boundary Condition
+
+** Force Field Options
+   [[file:../static/blog/dat/img/2018-11-05-201433-09makeinputs.png]]
+
+   CHARMM36 と CHARMM36m の２つの選択肢がある.
+   default の CHARMM36m でいいだろう.
+
+   注: 力場について
+    default は CHARMM36m である.
+    CHARMM-GUI で選択出来る力場に関する論文は以下にある.
+      [[https://www.ncbi.nlm.nih.gov/pubmed/23832629][CHARMM36 all-atom additive protein force field: validation based on comparison to NMR data]]
+      [[https://www.ncbi.nlm.nih.gov/pmc/articles/PMC5199616/][CHARMM36m: An Improved Force Field for Folded and Intrinsically Disorderd Proteins]]
+    ざっと見ると, C36 は左巻き helix ができやすくて NMR のデータと合ってないと書いてある.
+    改良してるんだから C36m の方でいいのかな.
+
+    cosgene の設計書に, CHARMMm 力場での相互作用計算について, Amber 力場との比較が書いてある.
+    どんな関数を計算してるかがめちゃわかりやすく書いてあり超参考になる.
+      [[http://www.jbic.or.jp/activity/st_pr_pj/mypresto/files2/cosgene_design6.pdf][cosgene_design6]]
+
+** Input Generation Options
+   使いたい MD engine をチェックする.
+   実際自分が使うのは Gromacs, Amber, Desmond くらいか.
+** Equilibration Input Generation Options
+   NVT Ensemble でよい
+** Dynamics Input Generation Options
+   NPT Ensemble (default) でよい.
+
+   ここまで設定が終わったら Next Step: Generate Equilibration and Dynamics Inputs をクリックして終了である.
+
+** download
+   [[file:../static/blog/dat/img/2018-11-05-201433-10download.png]]
+
+   download.tgz をクリックすれば計算結果のダウンロードが始まる.
+   charmm-gui.tgz という名前のファイルがダウンロードされる.
+
+
+* MD 計算の実行(production run)
+  各々の MD engine での起動方法
+  charmm-gui.tgz を展開するとそれぞれの MD engine ごとに使用する構造ファイル及びパラメータファイル(の雛形)が出来ているのでそれを使えばよい.
+
+** gromacs2018
+   step5_production.mdp 内の nsteps=500000 = (1ns) 等パラメータをいくつか変更する.
+
+   step5_production.mdp の変更例は以下:
+   #+name: step5_production.mdp
+   #+begin_example
+     dt        = 0.002     # 変えない. 2(fs) 0.002*500(step) =1(ps) 500steps = 1ps
+     nsteps    = 50000000  # 例: 100(ns)
+     nstlog    = 5000      # log ファイル書き出す頻度
+     nstxout   = 25000     # trr ファイルに構造書き出す頻度
+     nstvout   = 25000     # trr ファイル  速度
+     nstfout   = 25000     # trr ファイル  力
+     nstcalcenergy = 100   # ここは変えなくていい?
+     nstenergy = 5000      # edr ファイルに energy を書き出す頻度 every 10(ps)
+   #+end_example
+
+   [2019-07-04 Thu] 追記:
+     step4.0_minimization.mdp  の nsteps=50000  (<- 5000)  に変更.
+     step4.1_equilibration.mdp の nsteps=250000 (<- 25000) に変更.
+
+   以下の script 経由で実行できる.
+   shell script でいいけど自分は perl が一番わかり易いので perl で書いてみた.
+   #+begin_src perl -n :results output :exports both :padline no :chache yes :noweb yes
+     #!/usr/bin/env perl
+     use strict;
+     use warnings;
+
+     #
+     # CHARMM-GUI Quick MD Simulator で作られたファイルの実行 script
+     # gromacs2018 版
+     #
+
+     my $cmd="/usr/local/gromacs2018.gpu/bin/gmx";
+     my $pdb  ="step3_charmm2gmx.pdb";
+     my $top  ="topol.top";
+     my $idx  ="index.ndx";
+
+     # 1. 構造最適化
+     # step4.0
+     my $mdp40="step4.0_minimization.mdp";
+     my $tpr40="step4.0_minimization.tpr";
+     my $cmd40="$cmd grompp -f $mdp40 -o $tpr40 -c $pdb -p $top -r $pdb";
+     my $md40 ="$cmd mdrun -v -deffnm step4.0_minimization";
+     print $cmd40."\n";
+     system($cmd40);
+     print $md40."\n";
+     system($md40);
+
+     # 2. 平衡化 MD
+     # step4.1
+     my $gro41="step4.0_minimization.gro";
+     my $mdp41="step4.1_equilibration.mdp";
+     my $tpr41="step4.1_equilibration.tpr";
+     my $cmd41="$cmd grompp -f $mdp41 -o $tpr41 -c $gro41 -r $pdb -n $idx -p $top";
+     my $md41 ="$cmd mdrun -v -deffnm step4.1_equilibration";
+     print $cmd41."\n";
+     system($cmd41);
+     print $md41."\n";
+     system($md41);
+
+     # 3. Production Run
+     # step5
+     my $gro50="step4.1_equilibration.gro";
+     my $mdp50="step5_production.mdp";      # 書き換える
+     my $tpr50="step5_0.tpr";
+     my $cmd50="$cmd grompp -f $mdp50 -o $tpr50 -c $gro50 -n $idx -p $top -r $gro50";
+     my $md50 ="$cmd mdrun -v -deffnm step5_0";
+     print $cmd50."\n";
+     system($cmd50);
+     print $md50."\n";
+     system($md50);
+
+     # $ex(ps) ずつ追加計算する場合(必要ならば)
+     # extend 1000(ps)
+     my $ex=1000; # ps
+     my $max=2;
+     for my $p (0 .. $max) {
+       my $n=$p+1;
+       my $cpi  ="step5_".$p.".cpt";
+       my $tpr5p="step5_".$p.".tpr";
+       my $tpr5n="step5_".$n.".tpr";
+       my $deff ="step5_".$n;
+       my $cmd5x="$cmd convert-tpr -s $tpr5p -o $tpr5n -extend $ex";   # -f -e は廃止
+       my $md5x ="$cmd mdrun -v -s $tpr5n -deffnm $deff -cpi $cpi -noappend";
+       print $cmd5x."\n";
+       system($cmd5x);
+       print $md5x."\n";
+       system($md5x);
+     }
+   #+end_src
+
+
+   手動でやるならば以下のコマンドを順に起動すればよい.
+   最適化計算:
+   #+begin_src sh
+     gmx grompp -f step4.0_minimization.mdp -o step4.0_minization.tpr -c step3_chamm2gmx.pdb -p topol.top -r step3_charmm2gmx.pdb
+     gmx mdrun -v -deffnm step4.0_minimization
+   #+end_src
+
+   平衡化MD:
+   #+begin_src sh
+     gmx grompp -f step4.1_equilibration.mdp -o step4.1_equilibration.tpr -c step4.0_minimization.gro -r step3_charmm2gmx.pdb -n index.ndx -p topol.top
+     gmx mdrun -v -deffnm step4.1_equilibration
+   #+end_src
+
+   MD 計算:
+   #+begin_src sh
+     gmx grompp -f step5_production.mdp -o step5_0.tpr -c step4.1_equilibration.gro -n index.ndx -p topol.top -r step4.1_equilibration.gro
+     gmx mdrun -v -deffnm step5_0
+   #+end_src
+
+   extend(必要ならば):
+   #+begin_src sh
+     gmx convert-tpr -s step5_0.tpr -o step5_1.tpr -extend 1000             # 以前の計算の最終から 1000 (ps) だけ計算を進める
+     gmx mdrun -v -s step5_1.tpr -deffnm step5_1 -cpi step5_0.cpt -noappend # 新しいファイルに書き出し
+   #+end_src
+
+** desmond
+   このままでは動かなかったのでファイルを修正する.
+
+   4.0_equilibration の計算において
+   1. cfg ファイルを以下のように修正する:
+      1.1. list = [status ... simbox_output maeff_output ....] の simbox_output, maeff_output を削除
+      1.2. trajectory { name = hogehoge_trj ...} のように名前の最後に "_trj" をつける
+   2. cms ファイルを以下のように修正する:
+      2.1. 残基名が 4 文字以上のものがあればうまく読み込めないので 4 文字以下に修正する.
+
+   step5_production.cfg ファイルの time=1000 (1ns) を修正する.
+
+   以下で desmond を起動する.
+   #+begin_src perl -n :results output :exports both :padline no :chache yes :noweb yes
+     #!/usr/bin/env perl
+     use strict;
+     use warnings;
+
+     my $cmd='/opt/schrodinger2018-1/desmond';
+
+     my $s4='step4.0_minimization.cfg';
+     my $eq='step4.1_equilibration.cfg';
+     my $s5='step5_production.cfg';
+
+     my $min="$cmd -c $s4 -WAIT";
+     print $min."\n";
+     system($min);
+
+     my $equ="$cmd -c $eq -WAIT -gpu";
+     print $equ."\n";
+     system($equ);
+
+     my $pro="$cmd -c $s5 -WAIT -gpu";
+     print $pro."\n";
+     system($pro);
+   #+end_src
+
+** namd
+
+   step5_production.inp の run = 500000 (1ns) を書き換えてから
+   以下のように起動出来る
+   #+begin_src perl -n :results output :exports both :padline no :chache yes :noweb yes
+     #!/usr/bin/env perl
+     use strict;
+     use warnings;
+
+     my $cmd='/usr/local/bin/namd2';
+
+     my $s4='step4_equilibration.inp';
+     my $l4='step4.log';
+     my $s5='step5_production.inp';
+     my $l5='step5.log';
+
+     print 'step4: '.`date`;
+     my $md4="$cmd +p10 $s4 > $l4";
+     print $md4."\n";
+     system($md4);
+
+     print 'step5: '.`date`;
+     my $md5="$cmd +p10 $s5 > $l5";
+     print $md5."\n";
+     system($md5);
+     print 'end : '.`date`;
+   #+end_src
+
+** amber
+   step5_production.mdin nstlim=500000 (=1ns) を修正して
+   以下の script で起動する.
+   #+begin_src perl -n :results output :exports both :padline no :chache yes :noweb yes
+     #!/usr/bin/env perl
+     use strict;
+     use warnings;
+
+     #
+     # charmm-gui で得たパラメータを用いた amber(sander) MD 計算 
+     #
+
+     my $cmd="/usr/local/bin/sander";
+
+     # 構造最適化
+     # step4.0
+     my $s3='step3_charmm2amber';
+     my $s4='step4.0_minimization';
+     my $cmd40="$cmd -O -i $s4.mdin -p $s3.parm7 -c $s3.rst7 -o $s4.mdout -r $s4.rst7 -inf $s4.mdinfo -ref $s3.rst7";
+     print 'step4.0 stt: '.`date`;
+     print $cmd40."\n";
+     system($cmd40);
+     print 'step4.0 end: '.`date`;
+
+     # 平衡化
+     # step4.1
+     my $eq='step4.1_equilibration';
+     my $cmd41="$cmd -O -i $eq.mdin -p $s3.parm7 -c $s4.rst7 -o $eq.mdout -r $eq.rst7 -inf $eq.mdinfo -ref $s3.rst7 -x $eq.nc";
+     print 'step4.1 stt: '.`date`;
+     print $cmd41."\n";
+     system($cmd41);
+     print 'step4.1 end: '.`date`;
+
+
+     # Production Run
+     # step5
+     my $s5='step5_production';
+     my $st='step5_0';
+     my $cmd50="$cmd -O -i $s5.mdin -p $s3.parm7 -c $eq.rst7 -o $st.mdout -r $st.rst7 -inf $st.mdinfo -x $st.nc";
+     print 'step5.0 stt: '.`date`;
+     print $cmd50."\n";
+     system($cmd50);
+     print 'step5.0 end: '.`date`;
+
+     # Extend
+     my $max=2;   # 変更
+     print 'step5.1 stt: '.`date`;
+     for my $p (0 .. $max) {
+       my $n=$p+1;
+       my $pt='step5_'.$p;
+       my $st='step5_'.$n;
+       my $cmd51="$cmd -O -i $s5.mdin -p $s3.parm7 -c $pt.rst7 -o $st.mdout -r $st.rst7 -inf $st.mdinfo -x $st.nc";
+       print $cmd51."\n";
+       system($cmd51);
+     }
+     print 'step5.1 end: '.`date`;
+   #+end_src

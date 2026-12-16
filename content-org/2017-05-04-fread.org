@@ -1,0 +1,572 @@
+# -*- mode: org; coding: utf-8 -*-
+#+TITLE: tab 区切りファイルの読込み
+#+EXPORT_FILE_NAME: 2017-05-04-fread
+#+HUGO_CUSTOM_FRONT_MATTER: :url "/blog/2017-05-04-fread.html" :archives '("2017/05")
+#+HUGO_LASTMOD: 2018-11-21
+#+AUTHOR: saito1369
+#+STARTUP: overview hidestars
+#+DATE: 2017-05-04
+# File Created: <2016-07-16 Sat 13:44>\\
+# Last Updated: <2018-11-21 Wed 20:51>
+#+HUGO_CATEGORIES: perl python julia ruby r java
+#+SETUPFILE: ./setupfile.org
+
+tab 区切りファイル読込み/書込みの各言語でのやりかたの違いを整理する.
+
+{{{more}}}
+
+参考:
+配列操作の比較表: Ruby, Python, JavaScript, Perl, C++ - bkブログ
+http://0xcc.net/blog/archives/000043.html
+
+* はじめに
+  私は普段の生活においては perl でプログラムを書いている.
+  ささっと書いて捨てちゃうことが多いが,
+  そのようなプログラムで最も多いぱたーんは以下のようなものである:
+
+  1. 何か(tab 区切りとかの)ファイルを読込む.
+  2. 何かやる(読み込んだデータを加工したり計算したりする).
+  3. 別のファイルに結果等を書き出す.
+
+  Python を始めとした色んな言語をこれから学んでいくにあたって,
+  上記操作のやり方の違いををまずは見ていくのが自分にとっては一番しっくり来るかなぁと思ったのでまとめておく.
+
+* Perl
+  これが基準
+
+  #+begin_src perl -n :tangle fread.pl :exports both :results output
+    use strict;
+    use warnings;
+
+    my $ifile='input.txt';
+    my $ofile='output.perl.txt';
+
+    # input
+    open my $fh,"<",$ifile;
+    my $cnt=0;
+    my @head;
+    my $data;
+    while(<$fh>) {
+      chomp;
+      my @bf=split(/\t/,$_);
+      # 様々な状況に対応できるように
+      unless($cnt) { # header
+        @head=@bf;
+      }else {        # data
+        push(@{$data},\@bf);
+      }
+      $cnt++;
+    }
+    close $fh;
+
+    # output
+    my $prnt;
+    $prnt=join("\t",@head)."\n";
+    for my $d (@{$data}) {
+      $prnt.=join("\t",@{$d})."\n";
+    }
+    open my $ofh,">",$ofile;
+    print $ofh $prnt;
+    close $ofh;
+
+    print $prnt; # 標準出力にも書き出す場合
+  #+end_src
+
+  #+RESULTS:
+  : name	age	origin	gender	idata	fdata	type
+  : foo	10	jpn	M	50	0.25	X
+  : bar	30	usa	F	25	0.38	P
+  : hoge	10	jpn	F	4	1	P
+  : fuga	40	eng	M			X
+  : fuga	35		F	9	0.1	X
+
+  header の名前を key にして hash の配列にしてもよい.
+
+* Python
+
+  python での注意点と参考 URL:
+
+  - タブ区切りのファイルを読む
+    + Python でファイルを読む
+      http://osksn2.hep.sci.osaka-u.ac.jp/~taku/osx/python/readfile.html
+  - unless の代わりに not を使う
+    + 【python】unlessがないのでnotを使う | chat-blog
+      http://chat-rate.com/it/255
+  - 文字列を数値に変換する(めんどくさいなぁ...)
+    + Pythonメモ: 文字列を数値に変換する
+      http://yoshi-python.blogspot.jp/2009/09/blog-post_4656.html
+  - 辞書オブジェクトの使い方
+    + Python - 辞書（ディクショナリ）の使い方 - ざっくりん雑記
+      http://azuuun-memorandum.hatenablog.com/entry/2015/05/01/075000
+  - ファイルに書き込み
+    + Python: テキストファイルに書き込み – write()、writelines()メソッド
+      http://www.yukun.info/blog/2008/09/python-file-write-writelines.html
+
+  #+begin_src python -n :tangle fread.py :exports both :results output
+    import sys
+
+    ifile='input.txt'
+    ofile='output.python.txt'
+
+    fh=open(ifile,'r')
+    # lines=fh.readlines() # 全部読み込んで lines に入れる場合.
+
+    # input
+    # perl と同じ感じでかいてみる.
+    cnt=0
+    head=[]
+    data=[]
+    for li in fh:   # li に 1 行毎(改行含む)が入ってくる
+      bf = li[:-1].split("\t")  # 後ろの改行を取り除いて(li[:-1]) split
+      if not cnt:
+         head=bf
+      else:
+         data.append(bf)  # push ではなく append
+      cnt+=1
+    fh.close
+
+    # 文字列として入ってることを確認する.
+    #print(head)
+    #print(data)
+
+    # hash の配列として入れてみる
+    # hashs[0]['name'] こんな感じで各々の要素にアクセスする.
+    hashs=[]
+    for dr in data:
+      hash={}
+      # print(dr)
+      # sys.exit(0) # ここで終わる時(for debug)
+      for j,d in enumerate(dr):
+         # j が 1 か 4 のときは, 整数として入れる
+         # j が 5      のときは, 浮動小数点として入れる. 面倒...
+         dk = d
+         if not d=='':
+           if j==1 or j==4:
+             dk = int(d)
+           elif j==5:         # elsif ではなく elif
+             dk = float(d)
+         hash[head[j]]=dk
+      hashs.append(hash)
+
+    #print(hashs)
+    #print(hashs[0]['name'])
+
+    # output
+    ofh=open(ofile,'w')
+    prnt="\t".join(head)+"\n"
+    for d in data:
+      prnt+="\t".join(d)+"\n"
+    print(prnt)
+    ofh.write(prnt)
+    ofh.close()
+  #+end_src
+
+  #+RESULTS:
+  : name	age	origin	gender	idata	fdata	type
+  : foo	10	jpn	M	50	0.25	X
+  : bar	30	usa	F	25	0.38	P
+  : hoge	10	jpn	F	4	1	P
+  : fuga	40	eng	M			X
+  : fuga	35		F	9	0.1	X
+  : 
+
+  dataframe とか使う場合はまた別でまとめようと思うが, 一応書いておく.
+  #+begin_src python :results output :exports both
+    import pandas as pd
+    ifile='input.txt'
+    ofile='output.pandas.txt'
+
+    df = pd.read_csv(ifile,sep="\t",header=0)
+
+    # 何かやる
+    # 0 行目の 'name' 列を書き換え
+    df.ix[0,'name'] = 'foo2'
+    df.to_csv(ofile,sep="\t",index=False)
+
+    print(df)
+  #+end_src
+
+  #+RESULTS[ca734f5fa2b104b122ab86224dba82fb2cb0a4e0]:
+  :    name  age origin gender  idata  fdata type
+  : 0  foo2   10    jpn      M   50.0   0.25    X
+  : 1   bar   30    usa      F   25.0   0.38    P
+  : 2  hoge   10    jpn      F    4.0   1.00    P
+  : 3  fuga   40    eng      M    NaN    NaN    X
+  : 4  fuga   35    NaN      F    9.0   0.10    X
+
+* Julia
+
+  Julia での注意点と参考 URL:
+
+    全般的に, 型を意識する必要がある(? 全部 Any でいいのかなぁ)のでちょっと面倒くさい印象.
+    文字列は '' ではなく "" で囲わないといけない(Java と同じ)
+    and, or は && || (これも Java と同じ)
+    if 文は, if .. elseif .. end という感じで書く.
+    関数は function hoge(x) ... end という感じで書く.
+    配列の添字は 1 から始まる.
+    二次元配列は arr[1,2] (1行2列目), 配列の配列は arr[1][2]
+    hash の宣言: Dict{keyの型, value の型}()
+    主な型指定: Int64, Float64, ASCIIString, Any(何を入れてもいい型)
+    文字列連結は "." でも "+" でもなく, 何と "*" を使うらしい. 何で?
+
+  - 基本
+    + Juliaことはじめ - 0x00 nullbyte blog
+      http://nullbyte.hatenablog.com/entry/2015/05/27/013949
+    + Julia Language Programming (Julia の基礎知識)
+      http://www.geocities.jp/m_hiroi/light/julia01.html#abc02
+  - ファイルの開き方など
+    + Introducing Julia/Working with text files - Wikibooks, open books for an open world
+      https://en.wikibooks.org/wiki/Introducing_Julia/Working_with_text_files
+    + Juliaでファイル操作 | mwSoft
+      http://www.mwsoft.jp/programming/julia/file.html
+    + Julia でデータのセーブとロード - yomichi's blog
+      http://yomichi.hateblo.jp/entry/2015/12/19/014201
+    + ＜紙＞さんＬｏＧ Julia 学習：ファイル入出力
+      http://jn1inl.blog77.fc2.com/blog-entry-2209.html
+  - 型について
+    + Julia カテゴリーの記事一覧 - 0x00 nullbyte blog
+      http://nullbyte.hatenablog.com/archive/category/Julia
+  - 配列など
+    + Learn Julia in Y Minutes
+      https://learnxinyminutes.com/docs/julia/
+    + Julia入門 配列 - 0x00 nullbyte blog
+      http://nullbyte.hatenablog.com/entry/2015/05/30/001107
+    + Julia の超入門（配列編） - 中野智文
+      http://blog.goo.ne.jp/nakano-tomofumi/e/135ed54502fd7a23d4b53fc3340240d2
+    + 光学設計者の学習メモ: Julia Array操作の基本をメモ。
+      http://retrofocus28.blogspot.jp/2014/11/julia-array.html
+  - ハッシュ等
+    + Julia入門 辞書（ハッシュテーブル）、Set型について - 0x00 nullbyte blog
+      http://nullbyte.hatenablog.com/entry/2015/06/03/000106
+  - join
+    + 配列から文字列、文字列から配列への変換 (convert array to string, string to array) - MATLAB移民のためのJulia tips
+      http://julia.hatenablog.jp/entry/2016/04/17/144129
+  - 文字列連結
+    + Julia の文字列結合演算が積 (*) である理由（他言語との比較） - Moriturus te saluto
+      http://dsng.hatenablog.com/entry/2014/07/03/214526
+  
+  #+begin_src julia -n :tangle fread.jl :exports both :results output
+    ifile="input.txt"
+    ofile="output.julia.txt"
+
+    #fh=open(ifile,"r")
+    #str=readall(fh)  # 一気に読み込む場合はこうする.
+    #print(str)
+
+    head=[]  #head=Array{Any,1}()
+    data=Array{Array{Any,1},1}()  # 1x1 の, 配列の配列を作っておく.
+    # data=[][] これじゃダメらしい.
+
+    # filehandle は以下のように書くのが普通のようだ
+    open(ifile,"r") do fh
+        cnt=0
+        for li in eachline(fh)  # 1 行ずつ読んでいく
+            #print(li)
+            li = chomp(li)          # 改行を取り除く
+            # li = rstrip(li,'\n')  # 改行削除はこれでもいい
+            bf = split(li,"\t")     # \t で split
+            # println(bf)
+            if cnt == 0             # 1 行目(header)
+                append!(head,bf)       # head=bf ではエラーとなる. append! を使う
+                #for i in 1:length(bf)
+                #   push!(head,bf[i])
+                #end
+            else                    # 2 行目以降(でーた)
+                push!(data,bf)
+            end
+            cnt+=1
+        end
+    end
+    # close(fh) # 自動で閉じるので書かなくてもいいっぽい.
+
+    # data[][] を hash の配列にしてみる.
+    hashs=[]
+    for dt in data
+        hash = Dict{Any,Any}()
+         for i in 1:length(dt)
+            hash[head[i]]=dt[i]
+         end
+        push!(hashs,hash)
+    end
+
+    println(head)
+    #println(data)
+    #println(data[1][1])
+
+    println(head[1])
+    println(hashs[1]["fdata"])
+    println(hashs[2]["fdata"])
+    # exit() プログラムを終わらせるとき
+
+    # 型キャスト的なことは, parse(type,str) を用いる
+    itx = parse(Float64,hashs[1]["fdata"]) + parse(Float64,hashs[2]["fdata"])
+    println(itx)
+
+    # ファイル書き込み
+    open(ofile,"w") do fp
+       write(fp,join(head,"\t")*"\n")
+       for d in data
+          write(fp,join(d,"\t")*"\n")
+       end
+    end
+
+  #+end_src
+
+  #+RESULTS:
+  : Any["name","age","origin","gender","idata","fdata","type"]
+  : name
+  : 0.25
+  : 0.38
+  : 0.63
+
+* Ruby
+
+  Ruby での注意点と参考 URL:
+  - 基本
+    + 逆引きRuby - ファイルアクセス
+      http://bit.ly/2am8jkn
+    + 【Ruby】表示メソッドについて（print,puts,p） - TASK NOTES
+      http://www.task-notes.com/entry/20141109/1415520719
+  - hash
+    + 【Ruby】配列とハッシュの基本的な使い方 - TASK NOTES
+       http://www.task-notes.com/entry/20141115/1416045573
+  - 型キャスト(to_f)
+    + 数値クラスを変換する - 数値(Numeric)クラス - Ruby入門
+      http://www.rubylife.jp/ini/numeric_class/index2.html
+  - each_with_index (python の enumerate に相当)
+    + Python's enumerate in Ruby? - Stack Overflow
+      http://stackoverflow.com/questions/13936922/pythons-enumerate-in-ruby
+  - join 等(文字列連結)
+    ruby の文字列連結は "+" あるいは "<<"
+    + Rubyの文字列連結に関して知っておくべきこと - Qiita
+      http://qiita.com/Kta-M/items/c7c2fb0b61b11d3a2c48
+
+  #+begin_src ruby -n :tangle fread.rb :exports both :results output
+    ifile='input.txt'
+    ofile='output.ruby.txt'
+
+    fh=open(ifile,"r")
+    # str=fh.read     # 一気に全部読み込む場合
+    cnt=0
+    head=[]    # head=Array.new でも良い
+    data=[]
+    while li = fh.gets
+      #print li
+      li=li.chomp         # 改行取り除き
+      bf=li.split("\t")   # tab で split
+      #print(bf)
+      #exit
+      if cnt==0
+        head=bf
+      else
+        data.push(bf)
+      end
+      cnt+=1
+    end
+    fh.close
+
+    print(head)
+    print("\n")
+    #print(data[0])
+    #exit   ここで終わるとき (for debug)
+
+    # hash の配列にしてみる.
+    hashs=[]
+    for dr in data
+      hash={}
+      dr.each_with_index do |d,j|   # enumerate
+        dk=d
+        if not d==''
+           if j==1 or j==4
+             dk=d.to_i         # 整数型へキャスト
+           elsif j==5
+             dk=d.to_f         # 浮動小数点型へキャスト
+           end
+        end
+        hash[head[j]]=dk
+      end
+      hashs.push(hash)
+    end
+
+    print(hashs[0])
+    print("\n")
+
+    itx = hashs[0]["fdata"] + hashs[1]["fdata"]
+    puts(itx)
+
+    # file 書き出し
+    ofh=open(ofile,"w")
+    ofh.write(head.join("\t")+"\n")
+    for dt in data
+       str=dt.join("\t")
+       ofh.write(str+"\n")
+    end
+    ofh.close
+
+  #+end_src
+
+  #+RESULTS:
+  : ["name", "age", "origin", "gender", "idata", "fdata", "type"]
+  : {"name"=>"foo", "age"=>10, "origin"=>"jpn", "gender"=>"M", "idata"=>50, "fdata"=>0.25, "type"=>"X"}
+  : 0.63
+
+* R
+  おまけ(1)
+  read.table でファイルを読むプログラムを一応作っておく.
+
+  R での注意点と参考 URL:
+  - read.table()
+    + R-Source 40. ファイルからデータを読み込む
+      http://cse.naro.affrc.go.jp/takezawa/r-tips/r/40.html
+  - write.table() のパラメータ
+    + R: データ出力
+      http://www.is.titech.ac.jp/~mase/mase/html.jp/temp/write.table.jp.html
+    + R-Source 45. ファイルへのデータ出力
+      http://cse.naro.affrc.go.jp/takezawa/r-tips/r/45.html
+  
+  #+begin_src R -n :tangle fread.r :exports both :results output
+    ifile <- 'input.txt'
+    ofile <- 'output.R.txt'
+
+    data <- read.table(ifile,sep="\t",head=T)
+    data
+    names(data)    # header の名前
+    data['name']   # 列の取得
+
+    # quote=F  : "" を付けない
+    # append=F : 上書き
+    write.table(data,ofile,quote=F,sep="\t",col.names=T,row.names=F,append=F,na="")
+  #+end_src
+
+  #+RESULTS:
+  #+begin_example
+    name age origin gender idata fdata type
+  1  foo  10    jpn      M    50  0.25    X
+  2  bar  30    usa      F    25  0.38    P
+  3 hoge  10    jpn      F     4  1.00    P
+  4 fuga  40    eng      M    NA    NA    X
+  5 fuga  35             F     9  0.10    X
+  [1] "name"   "age"    "origin" "gender" "idata"  "fdata"  "type"  
+    name
+  1  foo
+  2  bar
+  3 hoge
+  4 fuga
+  5 fuga
+  #+end_example
+
+* Java
+  おまけ(2)
+
+  Java での注意点と参考 URL:
+  - join(Java8)
+    + あなたのJavaコードをスッキリさせる、地味に便利な新API 10選（前編） - Taste of Tech Topics
+      http://acro-engineer.hatenablog.com/entry/2014/03/12/112402
+  - 可変長の配列は List(ArrayList), hash は Map(HashMap) を用いるが何か面倒
+    push するために List という配列の拡張を使ったが, 何かイマイチな感じ.
+    + 【Java】配列・リスト・マップの使い方についての基本 - TASK NOTES
+      http://www.task-notes.com/entry/20140923/1411477102
+    + ArrayListクラス - コレクション(ArrayList) - Java入門
+      http://www.javadrive.jp/start/arraylist/index1.html
+  - ファイル書き出し
+    + 便利な書き込み用クラス - テキストファイルの入出力 - Java入門
+      http://www.javadrive.jp/start/stream/index7.html
+  - trim()
+    + 先頭又は最後の空白を取り除く(trim) - Stringクラス
+      http://www.javadrive.jp/start/string_class/index4.html
+  - 拡張 for 文
+    + 【Java】for文と拡張for文の違い - Qiita
+      http://qiita.com/Mocacamo/items/290457f9d378ad80ddba
+
+  #+begin_src java -n :classname fread :tangle fread.java :exports both :results output
+    import java.io.File;
+    import java.io.FileReader;
+    import java.io.BufferedReader;
+    import java.util.HashMap;
+    import java.util.Map;
+    import java.util.List;
+    import java.util.ArrayList;
+    import java.io.FileWriter;
+    import java.io.BufferedWriter;
+    import java.io.PrintWriter;
+    public class fread {
+      public static void main(String[] args) {
+        String ifile="input.txt";
+        String ofile="output.java.txt";
+
+        List<Map> data = new ArrayList(); 
+        List<String> head = new ArrayList();
+        try {
+          File file=new File(ifile);
+          BufferedReader br = new BufferedReader(new FileReader(file));
+          int cnt=0;
+          String str;
+          while((str=br.readLine())!=null) {
+            String [] row=str.split("\t");
+            if(cnt==0) {
+              for(String s : row) { // 何か気持ち悪いけど
+                 head.add(s);
+              }
+            }else {
+              Map<String,String> hash = new HashMap();
+              int i=0;
+              for(String s : head) {
+                 hash.put(s,row[i++]);
+              }
+              data.add(hash);
+            }
+            cnt++;
+          }
+        }catch(Exception e) {
+          System.out.println(e);
+        }
+        System.out.println(String.join("\t",head));
+        System.out.println(data.get(0).get("name"));
+        // System.exit(0);  // 終わるとき
+
+        // ファイル書き出し
+        try {
+          File ofh          = new File(ofile);
+          FileWriter fw     = new FileWriter(ofh);
+          BufferedWriter bw = new BufferedWriter(fw);
+          PrintWriter pw    = new PrintWriter(bw);
+          String prnt=String.join("\t",head)+"\n";
+          for(Map mp : data) {       // 拡張 for
+            for(String s : head) {   // 苦肉の策
+              prnt+=mp.get(s)+"\t";
+            }
+            prnt.trim();  // 先頭, 最後の空白を取り除く
+            prnt+="\n";
+          }
+          System.out.print(prnt);
+          pw.print(prnt);
+          pw.close();
+        }catch(Exception e) {
+          System.out.println(e);
+        }
+      }
+    }
+  #+end_src
+
+  #+RESULTS:
+  : name	age	origin	gender	idata	fdata	type
+  : foo
+  : name	age	origin	gender	idata	fdata	type
+  : foo	10	jpn	M	50	0.25	X	
+  : bar	30	usa	F	25	0.38	P	
+  : hoge	10	jpn	F	4	1	P	
+  : fuga	40	eng	M			X	
+  : fuga	35		F	9	0.1	X
+
+* かんそう
+  perl, python, ruby は似たような感じ.
+  ruby は書きやすかった. きっちりしてる感じ.
+  ruby に比べると python はやっぱり何か, 開きっぱなしで閉じてない感じがいまんとこしっくりこないんだけどなぁ.
+  常に何か忘れてるような, そんな一抹の不安を覚えたりします. 慣れればなんともないんでしょーか.
+  変数のスコープもよくわかんないし...
+  Julia も上記の言語と同じような感じでいけるのかなぁと思っていたのですが, 何かいちいち勝手が違う感じ.
+  こんな感じでうまくいくかな, という適当さが全然通用しなかった. python, ruby は適当にやっても何とかなったんだけど...
+  色々と調べることが多かった.
+  つーか文字列の連結が "*" って意味わかんないような... こういうの検索とかで探しにくいから困るんだよなぁ.
+  "." か "+" か, 最悪 "&" とか, わかりやすい感じにして欲しいなぁ... あるいは concat とか.
+  R, Java はおまけでやってみましたが, いまいちうまく比較できなかったのでやらなくてもよかったかも.

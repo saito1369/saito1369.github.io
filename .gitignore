@@ -1,0 +1,7 @@
+public/
+resources/
+.hugo_build.lock
+.ox-hugo-deps/
+.DS_Store
+*~
+\#*\#

@@ -1,0 +1,373 @@
+# -*- mode: org; coding: utf-8 -*-
+#+TITLE: diary-float による org-mode の日付作成 (3)
+#+EXPORT_FILE_NAME: 2019-04-08-161532
+#+HUGO_CUSTOM_FRONT_MATTER: :url "/blog/2019-04-08-161532.html" :archives '("2019/04")
+#+HUGO_LASTMOD: 2019-04-08
+#+AUTHOR: saito1369
+#+STARTUP: overview hidestars hideblocks
+#+PRIORITY: header-args :results output :exports both
+#+OPTIONS: TeX:t LaTeX:t skip:nil d:nil todo:t pri:nil tags:not-in-toc \n:t ^:nil
+#+DATE: 2019-04-08
+# File Created: <2019-04-08 Mon 16:15>\\
+# Last Updated: <2019-04-08 Mon 19:14>
+#+HUGO_CATEGORIES: elisp org-mode
+#+SETUPFILE: ./setupfile.org
+
+
+このメモは, [[http://saito1369.github.io/blog/2019-03-22-141849.html][diary-float による org-mode の日付作成 (2)]] の続きである.
+
+{{{more}}}
+
+* これまでのあらすじ
+  少々複雑な繰り返しタスクを org-mode 内でうまく処理したい.
+  そのため, 繰り返しタスクの PROPERTIES の中に DIARYF という property を作り, そこに diary-float 形式で繰り返し日付のルールを elisp program として書くことにした.
+
+  以下のような感じ
+  #+begin_example
+      :PROPERTIES:
+      :DIARYF: %%(diary-lecture '(04 01 2019) 7 15 '(3 10))
+      :END:
+  #+end_example
+
+  この状態で org-todo を実行すると, DIARYF にある elisp program に基づいて次の予定日が計算され更新される. また, この予定日の次の予定も計算されて日付の差分(+1d とか)として更新される.
+  こうすることで, 複雑な繰り返し日付のルールを DIARYF に押し込めることができ, 実際のスケジュールは常に具体的な日付となって org-mode の他のいろんなツールの利用と矛盾しないようになった(ような気がする).
+
+* はじめに
+  一応使えてはいるのだが...
+  予定日からずれた使い方をすると途端によくわからん状態になってしまうことが判明.
+
+  例えば今日が <2019-04-05 Fri> で, SCHEDULED された日付が例えば以下のように書かれているとする.
+
+  #+begin_example
+  ** task hoge
+      SCHEDULED: <2019-04-01 Mon +2d>
+      :PROPERTIES:
+      :DIARYF: %%(diary-habit-weekday '(04 01 2019) 1 3 5)
+      :END:
+  #+end_example
+  <2019-04-01 Mon> にやるつもりだったが出来てなくて, 今日 <2019-04-05 Fri> にやろうかなーと思った, そんなよくある状況を想定している.
+
+  ちなみに DIARYF の後ろの関数はこんなやつで,
+  #+begin_src elisp -n :results output :exports both :padline no :cache yes :noweb yes
+    (defun diary-habit-weekday(stt &rest wds)
+      ""
+      (let* ((jst0 nil)
+             (jst  nil)
+             (sttd  (calendar-absolute-from-gregorian stt ))
+             (today (calendar-absolute-from-gregorian date))
+             (diffd (- today sttd)))
+        ;;(y-or-n-p (message "date=%s" date))
+        (if (not (minusp diffd)) (setq jst0 t))
+        (if (and jst0 (not wds)) (setq jst  t)) ;; 毎日
+        (if (and jst0 wds)       (setq jst (diary-habit-weekday-week date wds)))
+        jst
+        ))
+    (defun diary-habit-weekday-week(date wds)
+      ""
+      (let ((wd nil)
+            (jst nil))
+        (while wds
+          (setq wd (car wds))
+          (if (= wd (calendar-day-of-week date)) (setq jst t))
+          (setq wds (cdr wds))
+          )
+        jst))
+  #+end_src
+  <2019-04-01 Mon> 以降の月, 水, 金曜日にやるという意味である.
+
+
+  このタスクを今日 <2019-04-05 Fri> に行って DONE にする(org-todo) と...
+  何と以下のようになってしまうのであった.
+  #+begin_example
+  ** task hoge
+      SCHEDULED: <2019-04-03 Wed +2d>
+      :PROPERTIES:
+      :DIARYF: %%(diary-habit-weekday '(04 01 2019) 1 3 5)
+      :END:
+  #+end_example
+
+  うーん違うだろって感じだ.
+  繰り返し日付で今日は金曜日なんで,
+  #+begin_example
+  ** task hoge
+      SCHEDULED: <2019-04-08 Mon +2d>
+      :PROPERTIES:
+      :DIARYF: %%(diary-habit-weekday '(04 01 2019) 1 3 5)
+      :END:
+  #+end_example
+  こうなって欲しいことは明らかなのだが, どうすればいいんだろ？
+
+  .+2d (DONE にした日付から 2 日後), ++2d (DONE した日付から直近の 2 日後) で行けるのかなと思ったが, それもなかなか難しいことが判明.
+
+  例えばこうしておく.
+  #+begin_example
+  ** task hoge
+      SCHEDULED: <2019-04-01 Wed .+2d>
+      :PROPERTIES:
+      :DIARYF: %%(diary-habit-weekday '(04 01 2019) 1 3 5)
+      :END:
+  #+end_example
+
+  04/05 (金) に DONE にすると
+  #+begin_example
+  ** task hoge
+      SCHEDULED: <2019-04-07 Sun .+1d>
+      :PROPERTIES:
+      :DIARYF: %%(diary-habit-weekday '(04 01 2019) 1 3 5)
+      :END:
+  #+end_example
+  次の日付を作るときは .+2d しか見ないから, こうなってしまうのであった.
+  うーんイマイチだなぁ. このタスクは日曜日にやる予定はないのだ.
+
+* 問題点
+  スケジュールされた日に実行すると仮定して日付差分(+2d など)が作成されているため, スケジュールされた日 + 差分 よりも今日の方が新しい場合には, DONE にした後の再スケジューリングが過去の日付になってしまう.
+
+* 解決策
+  スケジュールされた日が今日よりも前の場合には, スケジュールを今日に変更し, DIARYF を見て次のスケジュールを差分で書くように変更する.
+
+* 結果
+
+  いくつかの部品をまず作成する.
+  日付の format が色々あってめんどくさい.
+  #+begin_src elisp -n :results output :exports both :padline no :cache yes :noweb yes
+    (defun my-org-diary-float-get-sexp()
+      "カーソルがある場所の DIARYF にある S 式を取得して返す"
+      (let (elem sexp)
+        (end-of-line)
+        (org-back-to-heading)
+        (setq elem (org-element-headline-parser (point-max) t))
+        (setq sexp (org-element-property :DIARYF elem))   ;; PROPERTIES: の中身のデータを取り出す方法
+        sexp
+        ))
+  #+end_src
+
+  #+begin_src elisp -n :results output :exports both :padline no :cache yes :noweb yes
+    (defun diary-float-to-diff(sexp day &optional pdays)
+      "sexp: DIARYF の S 式               %%(diary-lecture ......)
+       day:  日付リスト形式              '(50 7 20 4 5 2019 5 nil 32400)   => 2019/04/05
+       pdays: 何日後の予定まで考えるか.   60"
+      (let ((ii       0)
+            (cdate  nil)
+            (result nil))
+        (unless pdays (setq pdays 0))
+        (if (string-match "^%%" sexp) (setq sexp (substring-no-properties sexp 2)))
+        (catch 'break
+          (while (< ii (1+ pdays))
+            (setq cdate  (my-calendar-format-nth-day-after day ii))
+            (setq result (org-diary-sexp-entry sexp t cdate))
+            (if result (throw 'break nil))
+            (incf ii)
+            ))
+        (if result
+            ii ;; 次の予定日まで何日分あるか？を返す.
+            -1 ;; 見つからなければ -1 を返す.
+          )
+        ))
+
+    (defun my-calendar-format(dayl)
+      "dayl = '(50 7 20 12 5 2017 5 nil 32400) 日付リスト形式
+    から calendar-format '(5 12 2017) へ変更する"
+      (list (nth 4 dayl) (nth 3 dayl) (nth 5 dayl)))
+
+    (defun my-calendar-format-nth-day-after(dayl n)
+      "日付リスト形式の日付 dayl から n(=2) 日目の日付を calendar-format で返す.
+       dayl='(50 7 20 12 5 2017 5 nil 32400) n=2 の場合
+      '(5 14 2017) を返す."
+      (let ((unday (apply #'encode-time dayl)))
+        (my-calendar-format (decode-time (time-add unday (days-to-time n))))
+        ))
+  #+end_src
+
+  #+begin_src elisp -n :results output :exports both :padline no :cache yes :noweb yes
+    (defun my-org-diary-float-replace-scheduled-repeat(sch-format next-diff)
+      "sch-format= 2019-04-02 Tue
+    next-diff= 8
+    のとき, SCHEDULED: の文字列を上の値に置き換える.
+    SCHEDULED: <2019-04-01 Mon> => SCHEDULED: <2019-04-02 Tue +8d> に置き換え"
+      (let (sch-format-with-repeat)
+        (if (= next-diff 0) (setq sch-format-with-repeat (format "SCHEDULED: <%s>" sch-format))
+          (setq sch-format-with-repeat (format "SCHEDULED: <%s %s>" sch-format (concat "+" (number-to-string next-diff) "d"))))
+        (org-back-to-heading)
+        (re-search-forward "\\(SCHEDULED: <\\(.*?\\)>\\)" (save-excursion (outline-next-heading) (point)))
+        (replace-match sch-format-with-repeat)
+        ))
+  #+end_src
+
+  unix-sch-date (UNIX 形式日付)から数えた次のスケジュールについての情報を以下で計算.
+  #+begin_src elisp -n :results output :exports both :padline no :cache yes :noweb yes
+    (defun my-org-diary-float-get-next-schedule(unix-sch-date sexp)
+      "unix-date を引数にして, この日から数えた (次のスケジュールの日付, 追加する日数) を返す
+    例: unix-sch-date = <2019-04-01 Mon> (の unix-date 表記)
+    sexp = %%(diary-habit-weekday '(4 1 2019) 1)    ;; 2019/04/01 からの毎月曜日
+         => (list \"2019-04-08 Mon\" 7) が返る"
+      (let* (
+             ;; 次の日にする.
+             (unix-sch-next-date (time-add unix-sch-date (days-to-time 1)))
+             ;; 日付リスト形式 (0 0 0 11 3 2019 0 nil 32400) に変換
+             (lst-sch-next-date (decode-time unix-sch-next-date))
+             ;; 次のスケジュールまでの日付計算(次の日から計算してるので + 1 を入れておく)
+             (next-diff (+ 1 (diary-float-to-diff sexp lst-sch-next-date org-gcal-down-days)))
+             ;; 次のスケジュールの日付
+             (unix-sch-next-scheduled-date (time-add unix-sch-date (days-to-time next-diff)))
+             ;; フォーマット変更
+             (sch-format (format-time-string "%Y-%m-%d %a %H:%M" unix-sch-next-scheduled-date))
+             )
+        (list sch-format next-diff) ;; リストで返す
+        ))
+  #+end_src
+  これらの部品を使って...
+
+  カーソル上にあるタスクの予定日付と DIARYF の elisp program を見て次の予定との差分を計算し書き出す.
+  #+begin_src elisp -n :results output :exports both :padline no :cache yes :noweb yes
+    (defun my-org-diary-float-next-schedule-diff()
+        "DIARYF: プロパティの diary-float 形式日付(habit)があれば
+    読み込んで次回のスケジューリングを行う.
+    具体的には, SCHUEDULED: <日付> => SCHEDULED: <日付 +8d> とかにする.
+    (次の予定が 8 日後にあると diary-float 内の関数で計算された場合の例)"
+      (interactive)
+      (let (unix-sch-date lst next-diff sch-format sexp)
+        (save-excursion
+          (end-of-line)
+          (org-back-to-heading)
+          (setq sexp (my-org-diary-float-get-sexp))
+          (if sexp
+              (progn
+                (setq unix-sch-date (org-get-scheduled-time (point))) ;;UNIX date
+                (setq lst (my-org-diary-float-get-next-schedule unix-sch-date sexp))
+                (setq sch-format (format-time-string "%Y-%m-%d %a %H:%M" unix-sch-date))
+                (setq next-diff  (nth 1 lst))
+                (if (string-match " 00:00" sch-format) (setf (substring sch-format (match-beginning 0) (match-end 0)) ""))
+                (my-org-diary-float-replace-scheduled-repeat sch-format next-diff)
+                )
+            )
+          )
+        ))
+  #+end_src
+
+  スケジュールされた日と今日を比較して今日の方が新しければスケジュールを今日に変更.
+  #+begin_src elisp -n :results output :exports both :padline no :cache yes :noweb yes
+    (defun my-org-diary-float-next-schedule-diff-replace-today()
+      ":DIARYF: の diary-float 形式日付があれば次回のスケジューリングを行う.
+    SCHEDULE が <2019-04-01 Mon> で今日が例えば <2019-04-03 Wed> の場合,
+    つまりスケジューリングされた日付が過去の場合には, スケジュールを今日にする."
+      (interactive)
+      (let (unix-today unix-sch-date sch-format-today stime ext)
+        (save-excursion
+          ;; SCHEDULE された日付より今日のほうが新しい場合
+          (setq unix-today (current-time))
+          (setq unix-sch-date (org-get-scheduled-time (point)))
+          (if (< (float-time unix-sch-date) (float-time unix-today))
+              (progn
+                (setq stime (format-time-string "%H:%M" unix-sch-date))
+                ;; org-extend-today-until よりも時刻が前なら前日にする
+                (setq unix-today (my-org-diary-float-replace-date-extend-today unix-today))
+                ;; 時刻は入れ替える
+                (setq sch-format-today (concat (format-time-string "%Y-%m-%d %a" unix-today) " " stime))
+                ;; SCHEDULED 日付を今日に変更する
+                (my-org-diary-float-replace-scheduled-repeat sch-format-today 0)
+                )
+            )
+          ;; 次のスケジュール +nd を作成し直し
+          (my-org-diary-float-next-schedule-diff)
+          ;; このあと +nd が計算され次のスケジュール日付に書き換わる
+          )))
+
+    (defun my-org-diary-float-replace-date-extend-today(unix-date)
+      "unix-date の時刻が 5:00(org-extend-today-until) よりも前だったら, 前の日にやったことにする"
+      (let (ext)
+        (if org-extend-today-until
+            (progn
+              (setq ext (string-to-number (format-time-string "%H.%M" unix-date)))
+              ;(y-or-n-p (message "ext=%f" ext))
+              ;(y-or-n-p (message "extend=%d" org-extend-today-until))
+              (if (> org-extend-today-until ext)  ;; 5 > 4.50 (unix-date の日時が 4:50 の場合)
+                  ;; 前の日にする
+                  (setq unix-date (time-add unix-date (days-to-time -1)))
+                )))
+        unix-date
+        ))
+  #+end_src
+
+  org-todo の後で計算するように設定.
+  #+begin_src elisp -n :results output :exports both :padline no :cache yes :noweb yes
+    (defadvice org-todo(after my-org-next-todo-migration-automatic-hook)
+      ""
+      (let* ((end   (my-org-get-end-head))
+             (elem  (org-element-headline-parser end t))
+             (todo  (org-element-property :todo-keyword elem)))
+        (if (org-element-property :DIARYF elem) (my-org-diary-float-next-schedule-diff-replace-today)) ;; [2019-04-03 Wed]
+          ))
+    (ad-activate-regexp "my-org-next-todo-migration-automatic-hook")
+  #+end_src
+
+* その他
+  この件で色々調べてるときに, 有用そうな変数を見つけた.
+  一つはこれ.
+
+  #+begin_src elisp
+     (setq org-extend-today-until 5) ;; 05:00 までは前の日扱い
+  #+end_src
+  org-extend-today-until を 5 にしておくと, 05:00 までは前の日扱いで処理してくれるらしい.
+  上のプログラムでもこの値が定義されてるときを考慮した.
+
+  このパラメータを設定しとかないと, 夜更かしの人は結構めんどくさいことになる.
+  例えば, <2019-04-02 Tue +1d> のタスクを <2019-04-03 Wed 1:00> に実行した場合などである.
+  ここで DONE とすると, 次のスケジュールは <2019-04-04 Thu +1d> となるが, これはやっぱ違うだろーと思うわけである.
+  こうなってると, <2019-04-03 Wed>  中は org-agenda でこのタスクが見えてこない.
+  今日の夜もやる筈なのでスケジュールとしては <2019-04-03 Wed +1d> になってて欲しいわけである.
+  org-extend-today-until に値があれば, この時間までは前の日扱いとなるため, <2019-04-03 Wed 1:00> に DONE とすると <2019-04-02 Tue> にやったこととなり次のスケジュールは <2019-04-03 Wed +1d> となってめでたしめでたしとなる.
+
+
+  もう一つの変数はこれ.
+  #+begin_src elisp
+    (setq org-use-effective-time t) ;; 05:00 前の timestamp を前日の 25:59 にする.
+  #+end_src
+  STYLE: habit でグラフを描いているときなどにいいのではないだろーか.
+  <2019-04-03 Wed 1:00> に実行し DONE にしたときに, State ログが前日のものになってくれる.
+
+  これが設定されてない場合, 繰り返し日付で DONE とすると State ログが書き出されて,
+  #+begin_example
+   :LOGBOOK:
+   - State "DONE"       from ""           [2019-04-03 Wed 01:00]
+   - State "DONE"       from ""           [2019-04-01 Mon 23:30]
+   :END:
+  #+end_example
+  とこんな感じになる.
+
+  これを基にグラフが描かれるわけだが, 気持ち的には <2019-04-02 Tue>  の夜にやってるつもりなんだけどなーと思うわけである.
+  次の日とかがこんな感じになってると, ほんとは毎日やってる筈なのにグラフ上では <2019-04-02 Tue> には何もやってない感じが出てしまう.
+  #+begin_example
+   :LOGBOOK:
+   - State "DONE"       from ""           [2019-04-03 Wed 23:45]
+   - State "DONE"       from ""           [2019-04-03 Wed 01:00]
+   - State "DONE"       from ""           [2019-04-01 Mon 23:30]
+   :END:
+  #+end_example
+
+  一方, 上の変数 org-use-effective-time が t になってると, ログは以下のようになる.
+  #+begin_example
+   :LOGBOOK:
+   - State "DONE"       from ""           [2019-04-03 Wed 23:45]
+   - State "DONE"       from ""           [2019-04-02 Tue 23:59]  ;; 変わったところ
+   - State "DONE"       from ""           [2019-04-01 Mon 23:30]
+   :END:
+  #+end_example
+  つまり, org-extend-today-until に指定された時刻の前までは前日の 23:59 にやったことにしてくれる.
+
+* 参考URL
+
+  [[http://shuzo-kino.hateblo.jp/entry/2016/06/24/231844][emacs lisp で日付を表示する]]
+  [[https://qiita.com/yewton/items/5e134065a9d4478b27d2][人類滅亡までのカウントダウンを Emacs に表示する]]
+  [[https://stackoverflow.com/questions/50186949/parse-a-unix-timestamp-to-date-in-emacs-elisp][parse a unix timestamp to date in emacs (elisp)]]
+  [[http://ergoemacs.org/emacs/elisp_datetime.html][Elisp: Date Time]]
+  [[https://www42.atwiki.jp/elisp/pages/17.html][逆引き Emacs Lisp 日付と時刻]]
+  [[https://www.gnu.org/software/emacs/manual/html_node/elisp/Time-Parsing.html#Time-Parsing][40.8 Parsing and Formatting Times]]
+  [[https://www.gnu.org/software/emacs/manual/html_node/elisp/Time-Conversion.html][40.7 Time Conversion]]
+  [[https://www.gnu.org/software/emacs/manual/html_node/elisp/Time-of-Day.html#Time-of-Day][40.5 Time of Day]]
+
+  [[https://www42.atwiki.jp/elisp/pages/12.html#id_644a4277][部分文字列を置き換える]]
+  [[http://bit.ly/2JfSAJ1][Replace string in buffer programatically]]
+
+  [[http://bit.ly/2Ujsh9J][Make agenda clockreport respect org-extend-today-until]]
+  [[https://github.com/Fuco1/org-timeline][org-timeline]]
+  [[https://orgmode.org/worg/doc.html][Documentation for Org hooks, commands and options]]

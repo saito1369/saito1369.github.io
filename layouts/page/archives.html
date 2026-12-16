@@ -1,0 +1,23 @@
+{{ define "main" }}
+<main class="main" role="main">
+  <article class="post">
+    <header class="post__header">
+      <h1 class="post__title">{{ .Title }}</h1>
+    </header>
+    <div class="content post__content clearfix">
+      {{ $pages := where .Site.RegularPages "Section" "in" .Site.Params.mainSections }}
+      {{ range $pages.GroupByDate "2006" }}
+        <h2>{{ .Key }}</h2>
+        <ul>
+          {{ range .Pages }}
+            <li>
+              <time datetime="{{ .Date.Format "2006-01-02" }}">{{ .Date.Format "2006-01-02" }}</time>
+              &mdash; <a href="{{ .RelPermalink }}">{{ .Title }}</a>
+            </li>
+          {{ end }}
+        </ul>
+      {{ end }}
+    </div>
+  </article>
+</main>
+{{ end }}

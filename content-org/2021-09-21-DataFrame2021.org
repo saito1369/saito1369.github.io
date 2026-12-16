@@ -1,0 +1,1949 @@
+# -*- mode: org; coding: utf-8 -*-
+#+TITLE: dataframe の取り扱い [2021 版]
+#+EXPORT_FILE_NAME: 2021-05-03-DataFrame2021
+#+HUGO_CUSTOM_FRONT_MATTER: :url "/blog/2021-05-03-DataFrame2021.html" :archives '("2021/05")
+#+HUGO_LASTMOD: 2021-09-21
+#+AUTHOR: saito1369
+#+STARTUP: overview hidestars hideblocks
+#+PRIORITY: header-args :results output :exports both
+#+OPTIONS: TeX:t LaTeX:t skip:nil d:nil todo:t pri:nil tags:not-in-toc \n:t ^:nil
+#+DATE: 2021-05-03
+# File Created: <2021-05-03 Mon 19:03>\\
+# Last Updated: <2021-09-21 Tue 16:52>
+#+HUGO_CATEGORIES: python r julia
+#+SETUPFILE: ./setupfile.org
+
+dataframe の取り扱いについて.
+以前もほとんど同じことやったけど, version が上がって変わった部分もあったりすっかり忘れてる部分もあったりするのでもう一度改めてやってみよう.
+
+{{{more}}}
+
+* 環境
+計算機環境を書いておこう.
+いくつかのパソコンでやったので全部書いておく.
+全部 Mac だけど.
+
+環境1
+  MacBook Air (M1, 2020) メモリ16GB
+  OS: MacOS Big Sur 11.2.3
+    python:  miniforge3-4.10 (Python3.9.2)
+    Julia:   version 1.6.1 (arm 用バイナリが無い)
+    R:       version 4.0.5 (arm 用バイナリが無い)
+    ruby:    3.0.1p64
+    perl:    v5.32.1
+
+環境2
+  iMac(2019) メモリ16GB
+  OS: MacOS Mojave 10.14.6
+    python:  anaconda3-2020.11 (Python3.8.5)
+    Julia:   version 1.5.3
+    R:       version 4.0.4
+    ruby:    3.0.1p64
+    perl:    v5.32.1
+
+環境3
+  MacBook Pro(2019) メモリ32GB
+  OS: MacOS Catalina 10.15.5
+    python:  anaconda3-2020.11 (Python3.8.5)
+    Julia:   version 1.6.1
+    R:       version 4.0.4
+    ruby:    3.0.1p64
+    perl:    v5.32.1
+
+* はじめに
+  fitbit から心拍数データをとってきた.
+  こんなデータである.
+
+  #+begin_src python -n :results output :exports both :padline no :cache yes :noweb yes
+    import pandas as pd
+    df = pd.read_csv("data/heart_beats_summary_2021-02.data",sep="\t",header=0, parse_dates=[0])
+    print(df.head(10))
+  #+end_src
+
+  #+RESULTS[61cb1302e51a8f51e7b97ff1d4e9a40f592e104f]:
+  #+begin_example
+          date           cat         cal   min
+  0 2021-02-01  Out_of_Range  1548.62703  1298
+  1 2021-02-01      Fat_Burn   350.27367    93
+  2 2021-02-01        Cardio   108.05331    15
+  3 2021-02-01          Peak     0.00000     0
+  4 2021-02-02  Out_of_Range  1436.70932  1209
+  5 2021-02-02      Fat_Burn   437.81104    90
+  6 2021-02-02        Cardio   177.95100    22
+  7 2021-02-02          Peak     9.49072     1
+  8 2021-02-03  Out_of_Range  1437.58534  1205
+  9 2021-02-03      Fat_Burn   762.53009   162
+  #+end_example
+
+  プログラム 2 行目:
+    pd.read_csv でファイルを読み込む. pd.read_table とほぼ同じ.
+    区切り文字の default が read_csv のときは ",", read_table のときは "\t"
+    引数は...
+      - ファイル名
+      - sep="\t"      # 区切り文字
+      - header=0      # 列名が書いてある行数(default=0) 列名が無い場合は header=None とする.
+      - names=('date','cat','cal','min') # のように自分で列名を指定できる
+      - index_col=0   # 行名がある場合. 行名が書いてある列番号を指定できる.
+      - usecols=[1,3] # 特定の列だけ読み込む場合(例では 2 列目と 4 列目のみ取り込み)
+
+    参考:
+    [[https://note.nkmk.me/python-pandas-read-csv-tsv/][pandasでcsv/tsvファイル読み込み（read_csv, read_table） | note.nkmk.me]]
+
+  このデータを, 1 日 1 行にしてグラフ化したい.
+  こんな感じ:
+  |       date | out_of_range | fat_burn | cardio | peak |
+  |------------+--------------+----------+--------+------|
+  | 2021-02-01 |         1298 |       93 |     15 |    0 |
+  | 2021-02-02 |         1209 |      ... |    ... |  ... |
+  |            |              |          |        |      |
+
+
+  このデータを例にして, データをいい感じで加工しつつ簡単なグラフを描くところまでをやってみたい.
+  R, python, Julia, で似たようなことをやるにはどうするかをまとめておく.
+
+* データ加工
+** R
+   R については, 標準の dataframe を使うか tidyverse を使うか, 選択肢が複数ある.
+   tidyverse の方が便利な機能が豊富っぽいが, dataframe しか使えない場合もある.
+
+
+   参考:
+   [[https://heavywatal.github.io/rstats/dplyr.html][dplyr: 高速data.frame処理 - Heavy Watal]]
+   [[https://heavywatal.github.io/rstats/tidyr.html][tidyr: シンプルなデータ変形ツール - Heavy Watal]]
+   [[http://bcl.sci.yamaguchi-u.ac.jp/~jun/notebook/r/tidyverse/][tidyverse :: Jun Nishii]]
+   [[http://www.sudori.info/stat/stat_tidyverse_01.html][須通り_統計_Tidyverseによるデータフレーム加工（01）tidyr]]
+
+   [[http://www.mishou.be/2019/09/17/r-tidyverse%e3%81%ae%e4%b8%96%e7%95%8c%e3%82%92%e4%bd%bf%e3%81%88%e3%82%8b%e3%82%88%e3%81%86%e3%81%ab%e3%81%aa%e3%82%8b/][R: tidyverseをふつうに使えるようになる 1/5 – Think it aloud]]
+   [[http://www.mishou.be/2019/09/17/r-tidyverse%E3%82%92%E4%BD%BF%E3%81%88%E3%82%8B%E3%82%88%E3%81%86%E3%81%AB%E3%81%AA%E3%82%8B2-5-ver-1/][R: tidyverseをふつうに使えるようになる（tibbleとdplyr） 2/5 – Think it aloud]]
+
+*** dataframe
+
+   まず普通にデータの読み込み. read.table は read.csv でもよい.
+   #+begin_src R -n :results output :exports both :padline no :cache yes :noweb yes
+     df0 <- read.table(file="data/heart_beats_summary_2021-02.data",header=TRUE, sep="\t")
+     print(head(df0,5))
+   #+end_src
+
+   #+RESULTS[c2344ce4e04a54f1eeaae430cded6cb1be9f57fb]:
+   :         date          cat       cal  min
+   : 1 2021-02-01 Out_of_Range 1548.6270 1298
+   : 2 2021-02-01     Fat_Burn  350.2737   93
+   : 3 2021-02-01       Cardio  108.0533   15
+   : 4 2021-02-01         Peak    0.0000    0
+   : 5 2021-02-02 Out_of_Range 1436.7093 1209
+
+   特定の列を抽出する. 1,2,4 列目だけ使いたい(3 列目(cal) は今回はいらないので削除したい).
+   R の配列は 1 から始まる(1-based).
+   #+begin_src R -n :results output :exports both :padline no :cache yes :noweb yes
+     df0 <- read.csv(file="data/heart_beats_summary_2021-02.data",header=TRUE, sep="\t")
+     df <- df0[,c(1,2,4)]
+     print(head(df,5))
+   #+end_src
+
+   #+RESULTS[8f28ea4bedc7373c32bdb00b3c09fb8b419eb62f]:
+   :         date          cat  min
+   : 1 2021-02-01 Out_of_Range 1298
+   : 2 2021-02-01     Fat_Burn   93
+   : 3 2021-02-01       Cardio   15
+   : 4 2021-02-01         Peak    0
+   : 5 2021-02-02 Out_of_Range 1209
+
+   cat 列が "Out_of_Range" の行のみを取り出してみよう.
+   #+begin_src R -n :results output :exports both :padline no :cache yes :noweb yes
+     df0 <- read.csv(file="data/heart_beats_summary_2021-02.data",header=TRUE, sep="\t")
+     df <- df0[,c(1,2,4)]
+     dfo <- df[df$cat == "Out_of_Range",]  # 条件を満たす行を抽出
+     print(head(dfo,5))
+   #+end_src
+
+   #+RESULTS[601c57c4f43ead5a06dca286f361a68880d3be2f]:
+   :          date          cat  min
+   : 1  2021-02-01 Out_of_Range 1298
+   : 5  2021-02-02 Out_of_Range 1209
+   : 9  2021-02-03 Out_of_Range 1205
+   : 13 2021-02-04 Out_of_Range 1255
+   : 17 2021-02-05 Out_of_Range 1289
+
+   cat 列は全部同じ値なので要らないか.
+   df[,c(1,3)] で 1列目と3列目がとれる.
+   #+begin_src R -n :results output :exports both :padline no :cache yes :noweb yes
+     df0 <- read.csv(file="data/heart_beats_summary_2021-02.data",header=TRUE, sep="\t")
+     df <- df0[,c(1,2,4)]
+     dfo <- df[df$cat == "Out_of_Range",c(1,3)]
+     print(head(dfo,5))
+   #+end_src
+
+   #+RESULTS[5bfdf53f01524e80b01876483cde00cb278c4830]:
+   :          date  min
+   : 1  2021-02-01 1298
+   : 5  2021-02-02 1209
+   : 9  2021-02-03 1205
+   : 13 2021-02-04 1255
+   : 17 2021-02-05 1289
+
+
+   min 列の名前を Out_of_Range に変えたい.
+
+   参考:
+   列名の変更: [[http://tips-r.blogspot.com/2018/02/r.html][Rのデータフレームで、列名指定で列名の一部を変更する方法 - Rプログラミングの小ネタ]]
+
+   names(df) で列名がとれるのでこれを使う.
+   #+begin_src R -n :results output :exports both :padline no :cache yes :noweb yes
+     df0 <- read.csv(file="data/heart_beats_summary_2021-02.data",header=TRUE, sep="\t")
+     df <- df0[,c(1,2,4)]
+     dfo <- df[df$cat == "Out_of_Range",c(1,3)]
+     names(dfo)[2] <- "Out_of_Range"      # 列名の変更
+     print(head(dfo,5))
+   #+end_src
+
+   #+RESULTS[6109e220b5ddd818bbcd3e630f0b7fe5900a5111]:
+   :          date Out_of_Range
+   : 1  2021-02-01         1298
+   : 5  2021-02-02         1209
+   : 9  2021-02-03         1205
+   : 13 2021-02-04         1255
+   : 17 2021-02-05         1289
+
+   Out_of_Range だけでなく, Fat_Burn, Cardio, Peak の各カテゴリについても同じことをやってみる.
+   for 文を使う.
+
+   参考:  [[http://cse.naro.affrc.go.jp/takezawa/r-tips/r/30.html][繰り返し文]]
+
+   データフレームの配列を作るには, 以下のようにする.
+
+   #+begin_src R -n :results output :exports both :padline no :cache yes :noweb yes
+      array <- list()   # c() でもよい.
+      array <- append(array, list(add_ele))  # list(add_ele) にしないと "データフレームの配列" にはならない点！！
+   #+end_src
+
+   参考:
+      [[https://teratail.com/questions/197546][Python - Rでデータフレーム の配列を作りたい｜teratail]]
+      [[https://stackoverflow.com/questions/28687806/a-better-way-to-push-and-pop-to-from-lists-in-r][A better way to push and pop to/from lists in R? - Stack Overflow]]
+      [[http://cse.naro.affrc.go.jp/takezawa/r-tips/r/23.html][リスト]]
+      [[http://takenaka-akio.org/doc/r_auto/list.html][Rプログラム (TAKENAKA's Web Page)]]
+
+   #+begin_src R -n :results output :exports both :padline no :cache yes :noweb yes
+     df0 <- read.csv(file="data/heart_beats_summary_2021-02.data",header=TRUE, sep="\t")
+     df <- df0[,c(1,2,4)]
+     adf <- list()
+     cats <- c("Out_of_Range","Fat_Burn","Cardio","Peak")
+     for (cat in cats) {
+         dfo <- df[df$cat == cat,c(1,3)]
+         names(dfo)[2] <- cat
+         adf <- append(adf,list(dfo))
+     }
+     print(head(adf[[2]],5))   # adf[[1]] 二重にかっこを付ける必要あり
+   #+end_src
+
+   #+RESULTS[165c7dbd3b9d0028a544efadaed95544259eb68f]:
+   :          date Fat_Burn
+   : 2  2021-02-01       93
+   : 6  2021-02-02       90
+   : 10 2021-02-03      162
+   : 14 2021-02-04      134
+   : 18 2021-02-05      114
+
+   ここまでで, 表が何個かできた.
+   date で merge して一つの表にしたい.
+   list の最初の要素を取り出すときは以下のように２ステップ必要(めんどくさい)
+   #+begin_src R -n :padline no
+     mdf <- adf[  1 ]  # shift(@adf) で最初の要素を取り出す部分
+     adf <- adf[ -1 ]  # shift(@adf) 最初の要素を削除する部分
+   #+end_src
+
+   #+begin_src R -n :results output :exports both :padline no :cache yes :noweb yes
+     df0 <- read.csv(file="data/heart_beats_summary_2021-02.data",header=TRUE, sep="\t")
+     df <- df0[,c(1,2,4)]
+     adf <- list()
+     cats <- c("Out_of_Range","Fat_Burn","Cardio","Peak")
+     for (cat in cats) {
+         dfo <- df[df$cat == cat,c(1,3)]
+         names(dfo)[2] <- cat
+         adf <- append(adf,list(dfo))
+     }
+     # shift(@adf)
+     mdf <- adf[1]      # Out_of_Range
+     adf <- adf[-1]     # Fat_Burn, Cardio, Peak
+     for (ndf in adf) {
+         mdf <- merge(mdf, ndf, by="date")    # 表の merge
+     }
+     print(head(mdf,5))
+   #+end_src
+
+   #+RESULTS[a6a17e17651b8feba1e7137f412b330a650c6234]:
+   :         date Out_of_Range Fat_Burn Cardio Peak
+   : 1 2021-02-01         1298       93     15    0
+   : 2 2021-02-02         1209       90     22    1
+   : 3 2021-02-03         1205      162     14    0
+   : 4 2021-02-04         1255      134      5    2
+   : 5 2021-02-05         1289      114      6    0
+
+   これと同じことは Reduce 関数を使ってもできるようだ.
+   Reduce 関数とは？
+   こんな感じで動くものらしい.
+
+   Reduce(関数(a,b), 配列) --> x = 関数(配列要素(1), 配列要素(2)) を計算 --> y = 関数(x, 配列要素(3)) --> z = 関数(y, 配列要素(4)) ...
+
+   参考:
+   [[https://qiita.com/stkdev/items/16099f6e35b98ae62389][Reduce関数活用例:福利計算シミュレーション]]
+   Reduce 関数:
+     Reduce(関数, リスト)
+     関数は, ２つの引数をとる.
+
+   例:
+     x <- Reduce(function(a,b) { a+b }, c(1,2,5,7))
+
+   プログラムの動きの解説:
+     まず a に 1, b に 2 を入れる.
+     a + b を計算. 3 になる.
+     a に 3, b に 5 を入れる.
+     a + b を計算. 8 になる.
+     a に 8, b に 7 を入れる.
+     a + b を計算. 15 になる.
+     x に 15 が入る.
+     はず.
+
+   実際にやってみる.
+   #+begin_src R -n :results output :exports both :padline no :cache yes :noweb yes
+     data <- c(1,2,5,7)
+     x <- Reduce(function(a,b) { a+b }, data)
+     x
+   #+end_src
+
+   #+RESULTS[9eb1ebfb8a53a54a16c8ec6d0209650cffa10f9f]:
+   : [1] 15
+
+   Reduce を使って merge してみる.
+   #+begin_src R -n :results output :exports both :padline no :cache yes :noweb yes
+     df0 <- read.csv(file="data/heart_beats_summary_2021-02.data",header=TRUE, sep="\t")
+     df <- df0[,c(1,2,4)]
+     adf <- list()
+     cats <- c("Out_of_Range","Fat_Burn","Cardio","Peak")
+     for (cat in cats) {
+         dfo <- df[df$cat == cat,c(1,3)]
+         names(dfo)[2] <- cat
+         #print(head(dfo,5))
+         #adf[length(adf)+1] <- dfo
+         adf <- append(adf,list(dfo))
+     }
+     mdf <- Reduce(function(d1,d2) merge(d1,d2,by="date"), adf)  # <-- ここ
+     print(head(mdf,5))
+   #+end_src
+
+   #+RESULTS[2111623d1b1faab6234d38c68902b94614ea0ce8]:
+   :         date Out_of_Range Fat_Burn Cardio Peak
+   : 1 2021-02-01         1298       93     15    0
+   : 2 2021-02-02         1209       90     22    1
+   : 3 2021-02-03         1205      162     14    0
+   : 4 2021-02-04         1255      134      5    2
+   : 5 2021-02-05         1289      114      6    0
+
+   (omake)
+   ついでに Reduce 系関数をいくつか調査.
+
+   apply:
+     行ごと, 列ごとに関数を適用して結果を返す.
+     apply(行列データ, 行ごと(1)or列ごと(2), 関数(ベクトルを引数にとるもの), 関数のその他のオプション)
+     以下の参考ページが図もあってわかりやすい.
+     [[http://takenaka-akio.org/doc/r_auto/chapter_07_apply.html][Rプログラム (TAKENAKA's Web Page)]]
+
+   apply 系関数の説明
+   [[https://heavywatal.github.io/rstats/purrr.html][purrr: ループ処理やapply系関数の決定版 - Heavy Watal]]
+
+   join の種類についてのわかりやすい説明
+   [[https://qiita.com/matsuou1/items/b1bd9778610e3a586e71][dplyrを使いこなす！JOIN編 - Qiita]]
+   [[http://www.sudori.info/stat/stat_tidyverse_02.html#join][須通り_統計_Tidyverseによるデータフレーム加工（02）dplyr_join による複数データフレームの結合／欠損値補完／ルックアップ]]
+   [[https://kazutan.github.io/kazutanR/hands_on_170730/join.html][データの結合 - *_join関数]]
+
+   最後は書き出し. write.csv() を使う.
+   #+begin_src R -n :results none :exports both :padline no :cache yes :noweb yes
+     df0 <- read.csv(file="data/heart_beats_summary_2021-02.data",header=TRUE, sep="\t")
+     df <- df0[,c(1,2,4)]
+     adf <- list()
+     cats <- c("Out_of_Range","Fat_Burn","Cardio","Peak")
+     for (cat in cats) {
+         dfo <- df[df$cat == cat,c(1,3)]
+         names(dfo)[2] <- cat
+         #print(head(dfo,5))
+         #adf[length(adf)+1] <- dfo
+         adf <- append(adf,list(dfo))
+     }
+     mdf <- Reduce(function(d1,d2) merge(d1,d2,by="date"), adf)
+     write.csv(mdf,"data/r.csv", quote=FALSE, row.names=FALSE)
+   #+end_src
+
+*** tidyverse
+    データの読み込みは read_delim(file, delim, ...)
+    read_tsv(file) でもよい.
+
+    参考
+    [[https://heavywatal.github.io/rstats/readr.html][readr - 高速で柔軟なテーブル読み込み]]
+   #+begin_src R -n :results output :exports both :padline no :cache yes :noweb yes
+     library(tidyverse)
+     df0 <- read_delim("data/heart_beats_summary_2021-02.data","\t")
+     print(head(df0,5))
+   #+end_src
+
+   #+RESULTS[143eb2684ff527c2f6a9f7a71c9243ae7dce6ed6]:
+   : # A tibble: 5 x 4
+   :   date       cat            cal   min
+   :   <date>     <chr>        <dbl> <dbl>
+   : 1 2021-02-01 Out_of_Range 1549.  1298
+   : 2 2021-02-01 Fat_Burn      350.    93
+   : 3 2021-02-01 Cardio        108.    15
+   : 4 2021-02-01 Peak            0      0
+   : 5 2021-02-02 Out_of_Range 1437.  1209
+
+   列ごとの型情報も入っているようだ.
+
+   特定の列を抽出する
+   #+begin_src R -n :results output :exports both :padline no :cache yes :noweb yes
+     library(tidyverse)
+     df0 <- read_tsv("data/heart_beats_summary_2021-02.data")
+     df <- df0[,c(1,2,4)]   # <-- dataframe と同じでいける
+     print(head(df,5))
+   #+end_src
+
+   #+RESULTS[32caf6804f8cd52713c9fcabe2fd323470446b2a]:
+   : # A tibble: 5 x 3
+   :   date       cat            min
+   :   <date>     <chr>        <dbl>
+   : 1 2021-02-01 Out_of_Range  1298
+   : 2 2021-02-01 Fat_Burn        93
+   : 3 2021-02-01 Cardio          15
+   : 4 2021-02-01 Peak             0
+   : 5 2021-02-02 Out_of_Range  1209
+
+   cat ＝＝ "Out_of_Range" の行を取り出す
+   filter(df, cat＝＝"Out_of_Range") を使う.
+   #+begin_src R -n :results output :exports both :padline no :cache yes :noweb yes
+     library(tidyverse)
+     df0 <- read_tsv("data/heart_beats_summary_2021-02.data")
+     df <- df0[,c(1,2,4)]
+     dfo <- filter(df, cat=="Out_of_Range")  # <-- cat 列が "Out_of_Range" のもののみ抽出
+     print(head(dfo,5))
+   #+end_src
+
+   #+RESULTS[712c77eda699f0e55e0ad29be27e01a9c3d5adb1]:
+   : # A tibble: 5 x 3
+   :   date       cat            min
+   :   <date>     <chr>        <dbl>
+   : 1 2021-02-01 Out_of_Range  1298
+   : 2 2021-02-02 Out_of_Range  1209
+   : 3 2021-02-03 Out_of_Range  1205
+   : 4 2021-02-04 Out_of_Range  1255
+   : 5 2021-02-05 Out_of_Range  1289
+
+   cat 列はいらない. 1列目, 3列目のみを取り出したい.
+   tidyverse では, パイプ %>% を使って以下の様にも書けるようだ.
+   df %>% select(date,min)  # df から date, min 列だけ取り出す場合.
+   #+begin_src R -n :results output :exports both :padline no :cache yes :noweb yes
+     library(tidyverse)
+     df0 <- read_tsv("data/heart_beats_summary_2021-02.data")
+     df <- df0[,c(1,2,4)]
+     dfo <- filter(df, cat=="Out_of_Range") %>% select(date,min) # <-- date, min 列だけ取り出す.
+     print(head(dfo,5))
+   #+end_src
+
+   #+RESULTS[beb7c15459d70a0198dcdc42d0423ced7063e84f]:
+   : # A tibble: 5 x 2
+   :   date         min
+   :   <date>     <dbl>
+   : 1 2021-02-01  1298
+   : 2 2021-02-02  1209
+   : 3 2021-02-03  1205
+   : 4 2021-02-04  1255
+   : 5 2021-02-05  1289
+
+   dataframe と同じようにも書ける.
+   普通に 1,3 列目だけ取り出す, という書き方もできる.
+   #+begin_src R -n :results output :exports both :padline no :cache yes :noweb yes
+     library(tidyverse)
+     df0 <- read_tsv("data/heart_beats_summary_2021-02.data")
+     df <- df0[,c(1,2,4)]
+     dfo0 <- filter(df, cat=="Out_of_Range")
+     dfo <- dfo0[,c(1,3)]  # <-- 1,3 列目だけ
+     print(head(dfo,5))
+   #+end_src
+
+   #+RESULTS[ac28e612d92826d6ae2f8b259d7257ac3324110e]:
+   : # A tibble: 5 x 2
+   :   date         min
+   :   <date>     <dbl>
+   : 1 2021-02-01  1298
+   : 2 2021-02-02  1209
+   : 3 2021-02-03  1205
+   : 4 2021-02-04  1255
+   : 5 2021-02-05  1289
+
+   列名の変更
+   tidyverse では
+   new_df <- rename(df, 新しい列名 = 古い列名)
+
+   参考:
+   [[https://indenkun.hatenablog.com/entry/2020/06/21/003000][Rでdplyrをつかって任意の列の列名を変更する方法 - 備忘ログ]]
+
+   #+begin_src R -n :results output :exports both :padline no :cache yes :noweb yes
+     library(tidyverse)
+     df0 <- read_tsv("data/heart_beats_summary_2021-02.data")
+     df <- df0[,c(1,2,4)]
+     dfo <- filter(df, cat=="Out_of_Range") %>% select(date,min) %>% rename(Out_of_Range = min)
+     print(head(dfo,5))
+   #+end_src
+
+   tidyvers はパイプ %>% で繋げていけるので慣れれば書きやすい. 結構楽しいかも.
+   df %>% 関数(x,y,z,...)  は 関数(df, x,y,z...) と同じ意味.
+
+   Out_of_Range だけでなく全部のカテゴリについてやる.
+   先程と同様, for 文を使おう.
+
+   参考:
+   [[https://qiita.com/sasaki_K_sasaki/items/bdd3d12546e15ee31a55][【R】dplyr rename()の中で変数を使う - Qiita]]
+
+   列名変更の rename だが...
+   rename の中で変数を使う場合は, rename(!!変数 := 前の列名)  とする必要あり. <-- 注意
+   うーん以外とめんどくさい.
+   #+begin_src R -n :results output :exports both :padline no :cache yes :noweb yes
+     library(tidyverse)
+     df0 <- read_tsv("data/heart_beats_summary_2021-02.data")
+     df <- df0[,c(1,2,4)]
+     cats <- c("Out_of_Range", "Fat_Burn", "Cardio", "Peak")
+     adf <- list()
+     for (x in cats) {
+         #dfo <- filter(df, cat==x) %>% select(date,min) %>% rename(x = min) # これだと x という文字列が入ってしまう.
+         dfo <- filter(df, cat==x) %>% select(date,min) %>% rename(!!x := min)
+         adf <- append(adf,list(dfo))
+     }
+     print(head(adf[[2]],5))
+   #+end_src
+
+   #+RESULTS[cfe24315247db8cbe22abf2ce88f274da8bd0073]:
+   : # A tibble: 5 x 2
+   :   date       Fat_Burn
+   :   <date>        <dbl>
+   : 1 2021-02-01       93
+   : 2 2021-02-02       90
+   : 3 2021-02-03      162
+   : 4 2021-02-04      134
+   : 5 2021-02-05      114
+
+   date で merge して一つの表にする.
+   ここは dataframe と同じでいける.
+   #+begin_src R -n :results output :exports both :padline no :cache yes :noweb yes
+     library(tidyverse)
+     df0 <- read_tsv("data/heart_beats_summary_2021-02.data")
+     df <- df0[,c(1,2,4)]
+     cats <- c("Out_of_Range", "Fat_Burn", "Cardio", "Peak")
+     adf <- list()
+     for (x in cats) {
+         dfo <- filter(df, cat==x) %>% select(date,min) %>% rename(!!x := min)
+         adf <- append(adf,list(dfo))
+     }
+     mdf <- adf[[1]]
+     adf <- adf[-1]
+     for (ndf in adf) {
+         mdf <- full_join(mdf, ndf, by="date")
+     }
+     print(head(mdf,5))
+   #+end_src
+
+   #+RESULTS[6eb53954581117d4c2fb7f5291fbe5ea3021edde]:
+   : # A tibble: 5 x 5
+   :   date       Out_of_Range Fat_Burn Cardio  Peak
+   :   <date>            <dbl>    <dbl>  <dbl> <dbl>
+   : 1 2021-02-01         1298       93     15     0
+   : 2 2021-02-02         1209       90     22     1
+   : 3 2021-02-03         1205      162     14     0
+   : 4 2021-02-04         1255      134      5     2
+   : 5 2021-02-05         1289      114      6     0
+
+
+   色々調べてたら, データフレームのリストをまとめて join する方法をみつけた！！
+
+   参考:
+   [[https://stackoverflow.com/questions/8091303/simultaneously-merge-multiple-data-frames-in-a-list][r - Simultaneously merge multiple data.frames in a list - Stack Overflow]]
+
+   list_of_df %>% reduce(full_join, by="date") こんな感じで書くといけるらしい.
+   #+begin_src R -n :results output :exports both :padline no :cache yes :noweb yes
+     library(tidyverse)
+     df0 <- read_tsv("data/heart_beats_summary_2021-02.data")
+     df <- df0[,c(1,2,4)]
+     cats <- c("Out_of_Range", "Fat_Burn", "Cardio", "Peak")
+     adf <- list()
+     for (x in cats) {
+         dfo <- filter(df, cat==x) %>% select(date,min) %>% rename(!!x := min)
+         adf <- append(adf,list(dfo))
+     }
+     mdf <- adf %>% reduce(full_join, by="date")   # <-- ここ
+     print(head(mdf,5))
+   #+end_src
+
+   #+RESULTS[49c949887060987c2fc34e19a84ca5cff06b0aee]:
+   : # A tibble: 5 x 5
+   :   date       Out_of_Range Fat_Burn Cardio  Peak
+   :   <date>            <dbl>    <dbl>  <dbl> <dbl>
+   : 1 2021-02-01         1298       93     15     0
+   : 2 2021-02-02         1209       90     22     1
+   : 3 2021-02-03         1205      162     14     0
+   : 4 2021-02-04         1255      134      5     2
+   : 5 2021-02-05         1289      114      6     0
+
+   write_csv を使って csv 形式に書き出す.
+   #+begin_src R -n :results none :exports both :padline no :cache yes :noweb yes
+     library(tidyverse)
+     df0 <- read_tsv("data/heart_beats_summary_2021-02.data")
+     df <- df0[,c(1,2,4)]
+     cats <- c("Out_of_Range", "Fat_Burn", "Cardio", "Peak")
+     adf <- list()
+     for (x in cats) {
+         dfo <- filter(df, cat==x) %>% select(date,min) %>% rename(!!x := min)
+         adf <- append(adf,list(dfo))
+     }
+     mdf <- adf %>% reduce(full_join, by="date")
+     write_csv(mdf,"data/rv.csv")
+   #+end_src
+
+** Python
+   Python では pandas を使ってみる.
+*** pandas
+
+    まずデータを普通に読み込み.
+    0 列目は日付として読み込み.
+    2 列目(0-based) は使わないので削除する.
+
+    参考:
+    [[https://note.nkmk.me/python-pandas-read-csv-tsv/][pandasでcsv/tsvファイル読み込み（read_csv, read_table） | note.nkmk.me]]
+
+    #+begin_src python -n :results output :exports both :padline no :cache yes :noweb yes
+      import pandas as pd
+      df = pd.read_csv('data/heart_beats_summary_2021-02.data',sep='\t', header=0, parse_dates=[0])
+      df2 = df.iloc[:,[0,1,3]]
+      print(df2.head(5))
+    #+end_src
+
+    #+RESULTS[552e696005d4738c1def6c1d8f01716b9895dbbc]:
+    :         date           cat   min
+    : 0 2021-02-01  Out_of_Range  1298
+    : 1 2021-02-01      Fat_Burn    93
+    : 2 2021-02-01        Cardio    15
+    : 3 2021-02-01          Peak     0
+    : 4 2021-02-02  Out_of_Range  1209
+
+    プログラム2 行目:
+    read_csv で表敬式データを読み込み.
+    tab 区切りなら read_table("foo.tsv") で良い.
+    - header=0 は 0 行目(最初の行)が column 名の場合.
+    - column 名がない場合は header=None とする.
+    - read_csv("foo.tsv", names=("A","B","C","D")) --> column 名を A, B, C, D として読み込む.
+    - parse_dates= [0] は 0 列目が日付として扱われることを示す.
+
+    プログラム 3 行目:
+    位置の指定方法をここでまとめておく(多分覚えられないけど...).
+    -  at,  loc は, 行名,  列名   を指定して値を得る.
+    - iat, iloc は, 行番号,列番号 を指定して値を得る.
+    取得データについて.
+    - at,  iat  は単独の要素の値を取得する際に使う.
+    - loc, iloc は複数の要素の値
+      + 複数の要素指定では, リスト [0,1,3] 及びスライス start:stop:step が使える.
+      + ： あるいは ：： で全部という意味になる.
+
+    参考:
+    [[https://note.nkmk.me/python-pandas-at-iat-loc-iloc/][pandasで任意の位置の値を取得・変更するat, iat, loc, iloc | note.nkmk.me]]
+
+    データ取り出しをやってみる.
+    #+begin_src python -n :results output :exports both :padline no :cache yes :noweb yes
+      import pandas as pd
+      df = pd.read_table("data/heart_beats_summary_2021-02.data",header=0, parse_dates=[0])
+      print(df.iat[0,1])    # 0 行 1 列目(0-based)の値
+      #print(df.iloc[::,2])
+      print(df.iloc[: ,2].head(5))  # 全行 2列目(0-based)
+    #+end_src
+
+    #+RESULTS[f6039888402554b0605affba50778da16ada5d80]:
+    : Out_of_Range
+    : 0    1548.62703
+    : 1     350.27367
+    : 2     108.05331
+    : 3       0.00000
+    : 4    1436.70932
+    : Name: cal, dtype: float64
+
+    usecols を使うと, 要らない行は最初から読み込まない.
+    usecols=[0,1,3] で 2 列目(Python の配列番号は 0 から始まる 0-based)を読み込まない.
+    #+begin_src python -n :results output :exports both :padline no :cache yes :noweb yes
+      import pandas as pd
+      df = pd.read_csv("data/heart_beats_summary_2021-02.data",sep="\t",header=0, parse_dates=[0], usecols=[0,1,3])
+      print(df.head(5))
+    #+end_src
+
+    #+RESULTS[aa6d7cc69a0c4dc930d16e2fb2f866fd0381d6c7]:
+    :         date           cat   min
+    : 0 2021-02-01  Out_of_Range  1298
+    : 1 2021-02-01      Fat_Burn    93
+    : 2 2021-02-01        Cardio    15
+    : 3 2021-02-01          Peak     0
+    : 4 2021-02-02  Out_of_Range  1209
+
+    ここから表をバラバラにして再構成する.
+    まずは cat 列 ＝＝ 'Out_of_Range' のデータを取り出す.
+    df[df['cat'] ＝＝'Out_of_Range'] <-- こんな感じで取り出せる.
+    #+begin_src python -n :results output :exports both :padline no :cache yes :noweb yes
+      import pandas as pd
+      df = pd.read_table("data/heart_beats_summary_2021-02.data",header=0, parse_dates=[0], usecols=[0,1,3])
+      dfo = df[df['cat']=='Out_of_Range']
+      # dfo = df[df.iloc[:,1]=='Out_of_Range']
+      # dfo = df[df.loc[:,'cat']=='Out_of_Range']
+      print(dfo.head(5))
+    #+end_src
+
+    #+RESULTS[2aa5e79512762fcc5ba7dec3f67fee50e122a2a2]:
+    :          date           cat   min
+    : 0  2021-02-01  Out_of_Range  1298
+    : 4  2021-02-02  Out_of_Range  1209
+    : 8  2021-02-03  Out_of_Range  1205
+    : 12 2021-02-04  Out_of_Range  1255
+    : 16 2021-02-05  Out_of_Range  1289
+
+    列 cat ＝＝ 'Out_of_Range' である行を取り出す方法はいくつかあった. これ以外にもあるかもしれん.
+      df[df['cat']       ＝＝ 'Out_of_Range']  <-- これが上で使ったやつ.
+      df[df.iloc[:,1]    ＝＝ 'Out_of_Range']
+      df[df.loc[:,'cat'] ＝＝ 'Out_of_Range']
+
+    cat 列はここでは要らないなぁ. 全部同じ値だし. 消すにはどーすればいいんだろうか.
+    #+begin_src python -n :results output :exports both :padline no :cache yes :noweb yes
+      import pandas as pd
+      df = pd.read_table("data/heart_beats_summary_2021-02.data",header=0, parse_dates=[0], usecols=[0,1,3])
+      dfo = df[df['cat']=='Out_of_Range'].iloc[:,[0,2]]
+      #dfo = df[df.iloc[:,1]=='Out_of_Range'].iloc[:,[0,2]]
+      #dfo = df[df.loc[:,'cat']=='Out_of_Range'].loc[:,['date','min']]  # loc でも出来る.
+      print(dfo.head(5))
+    #+end_src
+
+    #+RESULTS[d2a036b715b2a751acc4de80a9d77e752a51c225]:
+    :          date   min
+    : 0  2021-02-01  1298
+    : 4  2021-02-02  1209
+    : 8  2021-02-03  1205
+    : 12 2021-02-04  1255
+    : 16 2021-02-05  1289
+
+    プログラム 3 行目:
+     df.iloc[:,[0,2]] で df の [0,2] 列目(0-based) のみを取り出す.
+
+    min 列の名前を Out_of_Range としたい.
+    #+begin_src python -n :results output :exports both :padline no :cache yes :noweb yes
+      import pandas as pd
+      df = pd.read_table("data/heart_beats_summary_2021-02.data",header=0, parse_dates=[0], usecols=[0,1,3])
+      dfo = df[df['cat']=='Out_of_Range'].iloc[:,[0,2]]
+      dfo.columns = ['date','Out_of_Range']  # column 名を指定し直し
+      print(dfo.head(5))
+    #+end_src
+
+    #+RESULTS[08aac1a86431ec7e58492023fd79f5bccccf9b1a]:
+    :          date  Out_of_Range
+    : 0  2021-02-01          1298
+    : 4  2021-02-02          1209
+    : 8  2021-02-03          1205
+    : 12 2021-02-04          1255
+    : 16 2021-02-05          1289
+
+    全部の cat に対して同じことをやる.
+    #+begin_src python -n :results output :exports both :padline no :cache yes :noweb yes
+      import pandas as pd
+      df = pd.read_table("data/heart_beats_summary_2021-02.data",header=0, parse_dates=[0], usecols=[0,1,3])
+      dfo = df[df['cat']=='Out_of_Range'].iloc[:,[0,2]]
+      dff = df[df['cat']=='Fat_Burn'].iloc[:,[0,2]]
+      dfc = df[df['cat']=='Cardio'].iloc[:,[0,2]]
+      dfp = df[df['cat']=='Peak'].iloc[:,[0,2]]
+      dfo.columns = ['date','Out_of_Range']
+      dff.columns = ['date','Fat_Burn']
+      dfc.columns = ['date','Cardio']
+      dfp.columns = ['date','Peak']
+      print(dfo.head(3))
+      print(dff.head(3))
+      print(dfc.head(3))
+      print(dfp.head(3))
+    #+end_src
+
+    #+RESULTS[2fc02c4fb0bd6ce84122a1cb7e4a331d15329615]:
+    #+begin_example
+            date  Out_of_Range
+    0 2021-02-01          1298
+    4 2021-02-02          1209
+    8 2021-02-03          1205
+            date  Fat_Burn
+    1 2021-02-01        93
+    5 2021-02-02        90
+    9 2021-02-03       162
+             date  Cardio
+    2  2021-02-01      15
+    6  2021-02-02      22
+    10 2021-02-03      14
+             date  Peak
+    3  2021-02-01     0
+    7  2021-02-02     1
+    11 2021-02-03     0
+    #+end_example
+
+    似たような文なので for 文でまとめてしまおう.
+    #+begin_src python -n :results output :exports both :padline no :cache yes :noweb yes
+      import pandas as pd
+      df = pd.read_table("data/heart_beats_summary_2021-02.data",header=0, parse_dates=[0], usecols=[0,1,3])
+      adf =[]
+      for cat in ('Out_of_Range','Fat_Burn','Cardio','Peak'):
+          dfx = df[df['cat'] == cat].iloc[:,[0,2]]
+          dfx.columns = ['date',cat]
+          print(dfx.head(3))
+          adf.append(dfx)
+    #+end_src
+
+    #+RESULTS[cdd182810ed16241ef7956c14efd8fcafde19d7b]:
+    #+begin_example
+            date  Out_of_Range
+    0 2021-02-01          1298
+    4 2021-02-02          1209
+    8 2021-02-03          1205
+            date  Fat_Burn
+    1 2021-02-01        93
+    5 2021-02-02        90
+    9 2021-02-03       162
+             date  Cardio
+    2  2021-02-01      15
+    6  2021-02-02      22
+    10 2021-02-03      14
+             date  Peak
+    3  2021-02-01     0
+    7  2021-02-02     1
+    11 2021-02-03     0
+    #+end_example
+
+    日付 (date) をキーにして merge して一つの表にする.
+    #+begin_src python -n :exports both :padline no
+      df3 = df1.merge(df2, on='date')  <-- df1 と df2 を date 列で merge して df3 に格納
+    #+end_src
+
+    参考:
+    [[https://note.nkmk.me/python-pandas-merge-join/][pandas.DataFrameを結合するmerge, join（列・インデックス基準） | note.nkmk.me]]
+    [[https://hydrocul.github.io/wiki/programming_languages_diff/list/shift.html][配列(リスト)の先頭の要素を削除するには (shift) | hydroculのメモ]]
+
+    #+begin_src python -n :results output :exports both :padline no :cache yes :noweb yes
+      import pandas as pd
+      df = pd.read_table("data/heart_beats_summary_2021-02.data",header=0, parse_dates=[0], usecols=[0,1,3])
+      adf =[]
+      for cat in ('Out_of_Range','Fat_Burn','Cardio','Peak'):
+          dfx = df[df['cat'] == cat].iloc[:,[0,2]]
+          dfx.columns = ['date',cat]
+          adf.append(dfx)
+      mdf = adf.pop(0)   # 先頭の要素を取り出し.
+      for d in adf:
+          mdf = mdf.merge(d,on='date')
+      print(mdf.head(5))
+    #+end_src
+
+    #+RESULTS[1de9f0ad435308158f3439b7f836b2901cf0f5b9]:
+    :         date  Out_of_Range  Fat_Burn  Cardio  Peak
+    : 0 2021-02-01          1298        93      15     0
+    : 1 2021-02-02          1209        90      22     1
+    : 2 2021-02-03          1205       162      14     0
+    : 3 2021-02-04          1255       134       5     2
+    : 4 2021-02-05          1289       114       6     0
+
+    できた.
+
+    ファイルに保存しておいてさくっと取り出せるようにしとこう.
+    #+begin_src python -n :results output :exports both :padline no :cache yes :noweb yes
+      import pandas as pd
+      df = pd.read_table("data/heart_beats_summary_2021-02.data",header=0, parse_dates=[0], usecols=[0,1,3])
+      adf =[]
+      for cat in ('Out_of_Range','Fat_Burn','Cardio','Peak'):
+          dfx = df[df['cat'] == cat].iloc[:,[0,2]]
+          dfx.columns = ['date',cat]
+          adf.append(dfx)
+      mdf = adf.pop(0)   # 先頭の要素を取り出し.
+      for d in adf:
+          mdf = mdf.merge(d,on='date')
+      mdf.to_csv("data/h.csv",index=False)  # csv ファイルとして保存
+    #+end_src
+
+    参考:
+    [[https://note.nkmk.me/python-pandas-to-csv/][pandasでcsvファイルの書き出し・追記（to_csv） | note.nkmk.me]]
+
+    tsv(tab 区切り)で保存したい場合は,
+    df.to_csv("foo.tsv",sep="\t",index=False) などとすればよい.
+    index=False は行名を書かない.
+    列名を書かないときは header=False
+
+** Julia
+   Julia は DataFrames というパッケージのを使うのがいいのか？
+   以前とは結構変わってるような.
+*** DataFrams
+    参考:
+    [[https://dataframes.juliadata.org/stable/][Introduction · DataFrames.jl]]
+    [[https://csv.juliadata.org/stable/][CSV.jl Documentation · CSV.jl]]
+
+    色々調べて動くプログラムが書いてあるページをやっと見つけた.
+    [[https://blog.goo.ne.jp/r-de-r/e/23c50893ed6648d798c191667a037ed9][Julia でデータフレームを操作する - 裏 RjpWiki]]
+
+    CSV, DataFrames package を予めインストールしておくこと.
+
+    #+begin_src julia -n :results output :exports both :padline no :cache yes :noweb yes
+      using CSV, DataFrames
+      df = CSV.read("data/heart_beats_summary_2021-02.data",delim="\t", DataFrame)
+      println(first(df,5))    # head の代わり
+      println(last(df,5))     # tail の代わり
+    #+end_src
+
+    #+RESULTS[4094b1a81ee05e5b6fb48e7f5cf9e24942979703]:
+    #+begin_example
+    5×4 DataFrame
+     Row │ date        cat           cal       min
+         │ Date…       String        Float64   Int64
+    ─────┼───────────────────────────────────────────
+       1 │ 2021-02-01  Out_of_Range  1548.63    1298
+       2 │ 2021-02-01  Fat_Burn       350.274     93
+       3 │ 2021-02-01  Cardio         108.053     15
+       4 │ 2021-02-01  Peak             0.0        0
+       5 │ 2021-02-02  Out_of_Range  1436.71    1209
+    5×4 DataFrame
+     Row │ date        cat           cal        min
+         │ Date…       String        Float64    Int64
+    ─────┼────────────────────────────────────────────
+       1 │ 2021-02-27  Peak            43.3267      4
+       2 │ 2021-02-28  Out_of_Range  1571.49     1374
+       3 │ 2021-02-28  Fat_Burn        41.3578     20
+       4 │ 2021-02-28  Cardio           0.0         0
+       5 │ 2021-02-28  Peak             0.0         0
+    #+end_example
+
+    head -> first
+    tail -> last   のようだ.
+    つーか何で method 名変えるかなぁ...
+    前は head, tail で行けた筈なんだけど...
+
+    取得列は select=[1,2,4] のようにするようだ.
+    Julia は R と同じで配列添字は 1 から始まる(1-based).
+    #+begin_src julia -n :results output :exports both :padline no :cache yes :noweb yes
+      using CSV, DataFrames
+      df = CSV.read("data/heart_beats_summary_2021-02.data",delim="\t", select=[1,2,4], DataFrame)
+      print(first(df,5))    # head の代わり
+      print(last(df,5))     # tail の代わり
+    #+end_src
+
+    #+RESULTS[c19c2e13192b910cc538a40b7d686255cb0fb450]:
+    #+begin_example
+    5×3 DataFrame
+     Row │ date        cat           min
+         │ Date…       String        Int64
+    ─────┼─────────────────────────────────
+       1 │ 2021-02-01  Out_of_Range   1298
+       2 │ 2021-02-01  Fat_Burn         93
+       3 │ 2021-02-01  Cardio           15
+       4 │ 2021-02-01  Peak              0
+       5 │ 2021-02-02  Out_of_Range   12095×3 DataFrame
+     Row │ date        cat           min
+         │ Date…       String        Int64
+    ─────┼─────────────────────────────────
+       1 │ 2021-02-27  Peak              4
+       2 │ 2021-02-28  Out_of_Range   1374
+       3 │ 2021-02-28  Fat_Burn         20
+       4 │ 2021-02-28  Cardio            0
+       5 │ 2021-02-28  Peak              0
+    #+end_example
+
+    [[https://towardsdatascience.com/read-csv-to-data-frame-in-julia-programming-lang-77f3d0081c14][Read CSV to Data Frame in Julia. Parameters explained. Using CSV.jl… | by Vaclav Dekanovsky | Towards Data Science]]
+    によると, CSV ファイルを読んで DataFrame にする方法は 3 つある.
+    まず最初はこれ.
+    #+begin_src julia -n :results output :exports both :padline no :cache yes :noweb yes
+      using CSV, DataFrames
+      df = DataFrame(CSV.File("data/heart_beats_summary_2021-02.data",delim="\t",select=[1,2,4]))
+      println(typeof(df))
+      println(first(df,5))
+    #+end_src
+
+    #+RESULTS[450e7f7ca1b1721d5ece05b9636121bc49e3f20b]:
+    #+begin_example
+    DataFrame
+    5×3 DataFrame
+     Row │ date        cat           min
+         │ Date…       String        Int64
+    ─────┼─────────────────────────────────
+       1 │ 2021-02-01  Out_of_Range   1298
+       2 │ 2021-02-01  Fat_Burn         93
+       3 │ 2021-02-01  Cardio           15
+       4 │ 2021-02-01  Peak              0
+       5 │ 2021-02-02  Out_of_Range   1209
+    #+end_example
+
+    次はこれ. |> はパイプ演算子.
+    #+begin_src julia -n :results output :exports both :padline no :cache yes :noweb yes
+      using CSV, DataFrames
+      df = CSV.File("data/heart_beats_summary_2021-02.data",delim="\t",select=[1,2,4]) |> DataFrame
+      println(typeof(df))
+      println(first(df,5))
+    #+end_src
+
+    #+RESULTS[5be1dec65364db4c6dcf2089f4d611c9bdb0b4c0]:
+    #+begin_example
+    DataFrame
+    5×3 DataFrame
+     Row │ date        cat           min
+         │ Date…       String        Int64
+    ─────┼─────────────────────────────────
+       1 │ 2021-02-01  Out_of_Range   1298
+       2 │ 2021-02-01  Fat_Burn         93
+       3 │ 2021-02-01  Cardio           15
+       4 │ 2021-02-01  Peak              0
+       5 │ 2021-02-02  Out_of_Range   1209
+    #+end_example
+
+    3 つめが上で使ってるやつ.
+    #+begin_src julia -n :results output :exports both :padline no :cache yes :noweb yes
+      using CSV, DataFrames
+      df = CSV.read("data/heart_beats_summary_2021-02.data", DataFrame; delim="\t",select=[1,2,4])
+      println(typeof(df))
+      println(first(df,5))
+    #+end_src
+
+    #+RESULTS[93a2fc480fbed3490afa5cb5834e5ac327d2366a]:
+    #+begin_example
+    DataFrame
+    5×3 DataFrame
+     Row │ date        cat           min
+         │ Date…       String        Int64
+    ─────┼─────────────────────────────────
+       1 │ 2021-02-01  Out_of_Range   1298
+       2 │ 2021-02-01  Fat_Burn         93
+       3 │ 2021-02-01  Cardio           15
+       4 │ 2021-02-01  Peak              0
+       5 │ 2021-02-02  Out_of_Range   1209
+    #+end_example
+
+
+    データ取り出すとこやってみる.
+    cat ＝＝ 'Out_of_Range' のデータ取り出し.
+    注意点: Julia は ' (シングルクォーテーション) と " (ダブル)を区別する. " (ダブル)じゃないとダメみたいだ.
+    #+begin_src julia -n :results output :exports both :padline no :cache yes :noweb yes
+      using CSV, DataFrames
+      df = CSV.read("data/heart_beats_summary_2021-02.data",delim="\t", select=[1,2,4], DataFrame)
+      dfo = df[df.cat .== "Out_of_Range", :]
+      print(first(dfo,5))
+    #+end_src
+
+    #+RESULTS[55c25251ee5f0130294187a18a0a11bfb4ae07b0]:
+    : 5×3 DataFrame
+    :  Row │ date        cat           min
+    :      │ Date…       String        Int64
+    : ─────┼─────────────────────────────────
+    :    1 │ 2021-02-01  Out_of_Range   1298
+    :    2 │ 2021-02-02  Out_of_Range   1209
+    :    3 │ 2021-02-03  Out_of_Range   1205
+    :    4 │ 2021-02-04  Out_of_Range   1255
+    :    5 │ 2021-02-05  Out_of_Range   1289
+
+    df.列名 で列名を持つ列のデータを全て取り出す.
+    ここでは, プログラム 3 行目の df.cat で cat 列のデータを全て取り出している.
+    cat 列のデータが "Out_of_Range" である行を全て取り出す.
+    比較演算子には .(dot) が必要
+    df.cat .＝＝ "Out_of_Range"    <-- こんな風に書く必要がある.
+    数値であれば不等号も使えるがそれにも .(ドット)が必要である.
+    df.min .> 500 とか.
+    抽出する列が全部であれば : を使う.
+    cat 列が要らないのであれば : の代わりに ["date","min"] とかにすればいい.
+    df[df.cat .=="Out_of_Range", :]  --> df[df.cat .== "Out_of_Range",["date","min"]] こんな感じ.
+
+    index (列番号) でやるにはどうするんだろう.
+    以下の 3 行目で, 1, 3 列のみ抽出してみる(Julia は R と同様, 配列等は 1-based).
+    #+begin_src julia -n :results output :exports both :padline no :cache yes :noweb yes
+      using CSV, DataFrames
+      df = CSV.read("data/heart_beats_summary_2021-02.data",delim="\t", select=[1,2,4], DataFrame);
+      dfo = df[df[:,2] .== "Out_of_Range", [1,3]];
+      print(first(dfo,5))
+    #+end_src
+
+    #+RESULTS[36d8bbef6a20602ed9b5e27e8f6ee84e01d77e57]:
+    : 5×2 DataFrame
+    :  Row │ date        min
+    :      │ Date…       Int64
+    : ─────┼───────────────────
+    :    1 │ 2021-02-01   1298
+    :    2 │ 2021-02-02   1209
+    :    3 │ 2021-02-03   1205
+    :    4 │ 2021-02-04   1255
+    :    5 │ 2021-02-05   1289
+
+    できた.
+    df[df[:,2] == "Out_of_Range", [1,3]]  # df の 2 列目が "Out_of_Range" の 1,3 列目だけとってくる.
+
+    列の取得方法のいろいろ:
+      df.列名
+      df[!, :列名]          :列名  は Symbol としての列名のようだ.
+      df[!, Symbol("列名")]
+      df[:, Symbol("列名")]
+      df[!,列index(1-based)]
+      df[:,列index(1-based)]
+
+    参考:
+    [[https://qiita.com/Y0KUDA/items/3d3342ef08b28d5cda71][JuliaでCSV / DataFrameを扱う方法 - Qiita]]
+    [[https://zenn.dev/takilog/articles/393b0d3b7dd5601c50c1][DataFrames.jl Getting Startedの要点 (2021年3月版)]]
+
+    ! と : は何が違うんだろうか.
+    [[https://zenn.dev/takilog/articles/393b0d3b7dd5601c50c1][DataFrames.jl Getting Startedの要点 (2021年3月版)]]
+    によると, コピーを作るかどうかのようだ.
+    代入するときに結果が変わる.
+    #+begin_src julia -n :results output :exports both :padline no :cache yes :noweb yes
+      df[:, :A][1] = 3   # 代入
+      print(df)   # 変わらない
+
+      df[!,:A][1] = 3
+      print(df)   # 変わる
+    #+end_src
+
+    次は列名の変更.
+
+    参考:
+    [[https://discourse.julialang.org/t/change-column-names-of-a-dataframe-previous-methods-dont-work/48026][Change Column Names of a DataFrame - Previous methods don't work - Usage / First steps - JuliaLang]]
+
+    #+begin_src julia -n :results output :exports both :padline no :cache yes :noweb yes
+      using CSV, DataFrames
+      df = CSV.read("data/heart_beats_summary_2021-02.data",delim="\t", select=[1,2,4], DataFrame);
+      dfo = df[df[:,2] .== "Out_of_Range", [1,3]];
+      rename!(dfo, :min => :Out_of_Range)
+      print(first(dfo,5))
+    #+end_src
+
+    プログラム 4 行目で列名の変更を行っている. min -> Out_of_Range に変更.
+    ! がついている関数は破壊的処理をするってどこかに書いてあったような.
+    ここでは DataFrame dfo の内容が破壊的に変わる(列の名前が変更される).
+
+    後々のことを考えて, Out_of_Range の部分を変数にしたいのだが...
+    #+begin_src julia -n :results output :exports both :padline no :cache yes :noweb yes
+      using CSV, DataFrames
+      cat = "Out_of_Range"
+      df = CSV.read("data/heart_beats_summary_2021-02.data",delim="\t", select=[1,2,4], DataFrame);
+      dfo = df[df[:,2] .== cat, [1,3]];
+      rename!(dfo, :min => cat)   # <-- ここ
+      print(first(dfo,5))
+    #+end_src
+
+    #+RESULTS[93a5fd9591ccdbf7187400200a1bf4328b06e387]:
+    : 5×2 DataFrame
+    :  Row │ date        Out_of_Range
+    :      │ Date…       Int64
+    : ─────┼──────────────────────────
+    :    1 │ 2021-02-01          1298
+    :    2 │ 2021-02-02          1209
+    :    3 │ 2021-02-03          1205
+    :    4 │ 2021-02-04          1255
+    :    5 │ 2021-02-05          1289
+
+    普通に rename!(dfo, :min => 変数) でよかった.
+    じゃこれでもいいってことかな.
+    #+begin_src julia -n :results output :exports both :padline no :cache yes :noweb yes
+      using CSV, DataFrames
+      cat = "Out_of_Range"
+      df = CSV.read("data/heart_beats_summary_2021-02.data",delim="\t", select=[1,2,4],DataFrame);
+      dfo = df[df[:,2] .== cat, [1,3]];
+      rename!(dfo, "min" => cat)
+      print(first(dfo,5))
+    #+end_src
+
+    #+RESULTS[c28e4c3d50d9a3d92d0c439df69ab5db1103a045]:
+    : 5×2 DataFrame
+    :  Row │ date        Out_of_Range
+    :      │ Date…       Int64
+    : ─────┼──────────────────────────
+    :    1 │ 2021-02-01          1298
+    :    2 │ 2021-02-02          1209
+    :    3 │ 2021-02-03          1205
+    :    4 │ 2021-02-04          1255
+    :    5 │ 2021-02-05          1289
+
+    rename!(dfo, "min" => 変数) で問題なかった.
+
+    データの結合
+    #+begin_src julia -n :results output :exports both :padline no :cache yes :noweb yes
+      using CSV, DataFrames
+      df = CSV.read("data/heart_beats_summary_2021-02.data",delim="\t", select=[1,2,4], DataFrame);
+      adf =[]
+      for cat in ("Out_of_Range","Fat_Burn","Cardio","Peak")
+          dfo = df[df[:,2] .== cat, [1,3]]  # df の 2 列目の値が cat のだけ取り出す. [1,3] 列目だけ取り出す.
+          rename!(dfo,"min" => cat)  # dfo の min 列の名前を cat に変更. dfo を変更する.
+          push!(adf,dfo)
+      end
+      ddf = outerjoin(adf[1], adf[2],  adf[3], adf[4], on = :date);  # 4 つしか無いのでベタ書き
+      println(first(ddf,5))
+    #+end_src
+
+    #+RESULTS[1fa6fe62640281f75fff469880fe7c687585fca5]:
+    : 5×5 DataFrame
+    :  Row │ date        Out_of_Range  Fat_Burn  Cardio  Peak
+    :      │ Date…       Int64?        Int64?    Int64?  Int64?
+    : ─────┼────────────────────────────────────────────────────
+    :    1 │ 2021-02-01          1298        93      15       0
+    :    2 │ 2021-02-02          1209        90      22       1
+    :    3 │ 2021-02-03          1205       162      14       0
+    :    4 │ 2021-02-04          1255       134       5       2
+    :    5 │ 2021-02-05          1289       114       6       0
+
+    プログラム 3-8 行目
+    DataFrame の配列 adf を作る. Python では append だが julia では push! (! は破壊的メソッドの意味らしい).
+
+    参考:
+    [[https://qiita.com/ttabata/items/7528863ccbb282e8260d][Julia早引きノート［14］リスト(Array型一次元配列) - Qiita]]
+
+    プログラム 9 行目. date の値で表を merge.
+    pandas では merge.
+    julia では join.
+    innerjoin, leftjoin 等あるけど, ここでは outerjoin を使った.
+    ２つだけじゃなくて何個でも行ける.
+
+    参考:
+    [[https://dataframes.juliadata.org/stable/man/joins/][Joins · DataFrames.jl]]
+
+    この DataFrame を CSV.write で保存してとりあえずこの部分は終わりとしよう.
+
+    参考:
+    [[https://csv.juliadata.org/stable/#CSV.write][CSV.jl Documentation · CSV.jl]]
+
+    #+begin_src julia -n :results output :exports both :padline no :cache yes :noweb yes
+      using CSV, DataFrames
+      df = CSV.read("data/heart_beats_summary_2021-02.data",delim="\t", select=[1,2,4], DataFrame);
+      adf =[]
+      for cat in ("Out_of_Range","Fat_Burn","Cardio","Peak")
+          dfo = df[df[:,2] .== cat, [1,3]]  # df の 2 列目の値が cat のだけ取り出す. [1,3] 列目だけ取り出す.
+          rename!(dfo,"min" => cat)  # dfo の min 列の名前を cat に変更. dfo を変更する.
+          push!(adf,dfo)
+      end
+      ddf = outerjoin(adf[1], adf[2],  adf[3], adf[4], on = :date);
+      CSV.write("data/j.csv",ddf, delim=",")
+    #+end_src
+
+* グラフ化
+** R
+*** ggplot2(基礎)
+    ggplot2 によるグラフ作成のテンプレートはこんな感じ.
+    #+begin_src R -n :results file :exports both :padline no :cache yes :noweb yes :epilogue return(fname)
+      library(ggplot2)
+
+      # データをつくる
+      X <- seq(-4,4, length=100)    # -4 から 4 まで. 100 分割したベクトルを作成
+      Y <- dnorm(x=X, mean=0, sd=1) # y としてガウス関数
+      df <- data.frame(xf=X,yf=Y)   # ggplot2 は dataframe を読み込む
+
+      p <- ggplot(data=df) + geom_line(mapping=aes(x=xf,y=yf))  # x,y は固定
+      plot(p)
+      fname <- 'images/r0.png'
+      ggsave(p,file=fname,dpi=70)
+    #+end_src
+
+    #+RESULTS[7adcb8f67ab9c378499f2588d5c9b43322b2ca8b]:
+    [[file:../static/blog/dat/img/DataFrame2021-r0.png]]
+
+    時系列データの取り扱い
+    #+begin_src R -n :results output :exports both :padline no :cache yes :noweb yes
+      # test.data には日付(date)と時刻(time 09:03:02) 列があるとする.
+      d <- read.table('test.data', sep='\t', header=TRUE)
+      # datetime という新しい列をつくるとき.
+      # datetime 列は "date time" とする
+      d$datetime <- paste(d$date, d$time, sep=' ')
+      # POSIX 形式に変換
+      d$datetime <- as.POSIXct(d$datetime)
+      p <- ggplot(data=d) + geom_lines(mapping=aes(x=datetime, y=Y))
+    #+end_src
+
+*** ggplot2 による時系列グラフの作成
+
+    tidyverse を使うと, 日付っぽい部分が勝手に日付オブジェクトとなるので自動でいい感じのグラフが描ける.
+    Out_of_Range 列のデータのみのグラフを描いてみる
+    #+begin_src R -n :results file :exports both :padline no :cache yes :noweb yes :epilogue return(fname)
+      library(tidyverse)
+      df <- read_csv("data/rv.csv")  # 作成したもの
+      p <- ggplot(data=df) + geom_line(mapping=aes(x=date,y=Out_of_Range))
+      plot(p)
+      fname = 'images/r01.png'
+      ggsave(p,file=fname,dpi=70)
+    #+end_src
+
+    #+RESULTS[219b4748b0ce3780db5a20f3c859b0896a6e9309]:
+    [[file:../static/blog/dat/img/DataFrame2021-r01.png]]
+
+    プレーンな dataframe を使う場合は, 日付部分を POSIXct クラスに変更する.
+    3 行目でやってる.
+    #+begin_src R -n :results file :exports both :padline no :cache yes :noweb yes :epilogue return(fname)
+      library(ggplot2)
+      df <- read.csv(file='data/r.csv',header=TRUE)
+      df$date <- as.POSIXct(df$date)
+      p <- ggplot(data=df) + geom_line(mapping=aes(x=date,y=Out_of_Range))
+      plot(p)
+      fname = 'images/r03.png'
+      ggsave(p,file=fname,dpi=70)
+    #+end_src
+
+    #+RESULTS[b6487a1b894aa820f7bc3cb88f452e27b9b137e8]:
+    [[file:../static/blog/dat/img/DataFrame2021-r03.png]]
+
+    同じ図が描けた.
+
+    一枚のグラフに複数のデータを載せる場合.
+    Out_of_Range 列と Fat_Burn 列を描く.
+    #+begin_src R -n :results file :exports both :padline no :cache yes :noweb yes :epilogue return(fname)
+      library(tidyverse)
+      df <- read_csv("data/rv.csv")  # 作成したもの
+      p <- ggplot(data=df) + geom_line(mapping=aes(x=date,y=Out_of_Range), color="blue")
+      p <- p + geom_line(mapping=aes(x=date,y=Fat_Burn),color="orange") + ylab("min")
+      plot(p)
+      fname = 'images/r04.png'
+      ggsave(p,file=fname,dpi=70)
+    #+end_src
+
+    #+RESULTS[f4bc0b9866d5c289eb32c16db164957ce5653f05]:
+    [[file:../static/blog/dat/img/DataFrame2021-r04.png]]
+
+    R の場合は色々処理する前のデータでそのまま描ける.
+    #+begin_src R -n :results output :exports both :padline no :cache yes :noweb yes
+      library(tidyverse)
+      df0 <- read_tsv("data/heart_beats_summary_2021-02.data")
+      head(df0)
+    #+end_src
+
+    #+RESULTS[e64c8b510dd74ff5f75b1296f434eba2827b662c]:
+    : # A tibble: 6 x 4
+    :   date       cat            cal   min
+    :   <date>     <chr>        <dbl> <dbl>
+    : 1 2021-02-01 Out_of_Range 1549.  1298
+    : 2 2021-02-01 Fat_Burn      350.    93
+    : 3 2021-02-01 Cardio        108.    15
+    : 4 2021-02-01 Peak            0      0
+    : 5 2021-02-02 Out_of_Range 1437.  1209
+    : 6 2021-02-02 Fat_Burn      438.    90
+
+    #+begin_src R -n :results file :exports both :padline no :cache yes :noweb yes :epilogue return(fname)
+      library(tidyverse)
+      df0 <- read_tsv("data/heart_beats_summary_2021-02.data")
+      p <- ggplot(data=df0) + geom_line(mapping=aes(x=date,y=min,color=cat))
+      plot(p)
+      fname = 'images/r05.png'
+      ggsave(p,file=fname, dpi=70)
+    #+end_src
+
+    #+RESULTS[8e81cd1cf2fa89127299ac7d55cb8b58891d93bd]:
+    [[file:../static/blog/dat/img/DataFrame2021-r05.png]]
+
+    複数のグラフを描く場合
+    gridExtra を使おう.
+
+    #+begin_src R -n :results file :exports both :padline no :cache yes :noweb yes :epilogue return(fname)
+      library(tidyverse)
+      library(gridExtra)
+      df <- read_csv("data/rv.csv")  # 作成したもの
+      p1 <- ggplot(data=df) + geom_line(mapping=aes(x=date,y=Out_of_Range), color="blue") + xlab("")
+      p2 <- ggplot(data=df) + geom_line(mapping=aes(x=date,y=Fat_Burn),     color="orange") + xlab("")
+      p3 <- ggplot(data=df) + geom_line(mapping=aes(x=date,y=Cardio),       color="magenta") + xlab("")
+      p4 <- ggplot(data=df) + geom_line(mapping=aes(x=date,y=Peak),         color="cyan")
+      # grid.arrange(p1,p2,p3,p4,nrow=4)  # 4 つ縦に並べる
+      h <- arrangeGrob(p1,p2,p3,p4,nrow=4)
+      fname = 'images/r06.png'
+      ggsave(h,file=fname,dpi=70)
+    #+end_src
+
+    #+RESULTS[6a84d03ccbe4a755b4e07da1daee6445d1d0e0ac]:
+    [[file:../static/blog/dat/img/DataFrame2021-r06.png]]
+
+    プログラム 4 - 6 行目 xlab("") で x 軸のタイトル "date" を書かない.
+    プログラム 9 行目 arrangeGrob(p1, p2, p3, p4, nrow=4) nrow=4 で 4 つ縦に並べる.
+
+** Python
+*** matplotlib(基礎)
+    matplotlib によるグラフ作成のテンプレートはこんな感じ.
+    常にオブジェクト指向的に書くのがわかりやすいのでは.
+      plt class -> figure object を作成 (figure) -> axes object を作成 (add_subplot)-> axes object が一つのグラフを作成
+    #+begin_src python -n :results file :exports both :padline no :cache yes :noweb yes :epilogue return fname
+      import matplotlib.pyplot as plt
+      import numpy as np
+      # データ作成例
+      x = np.linspace(-4,4, 100)    # -4 から 4 まで 100 分割
+      # ガウス関数 いちいち定義する必要あるのか... 面倒だなぁ.
+      def gauss(x,mu,sig):
+         return np.exp(-np.power(x -mu, 2.0)/ (2*np.power(sig,2)))
+      y = gauss(x,0,1)
+      # データ作成例ここまで
+      # ここからグラフ作成
+      fig = plt.figure()            # plt クラスから figure object
+      ax = fig.add_subplot(1,1,1)   # figure から axes object (1 行 1 列の 1 番目のグラフ = 1 枚のグラフを全体に描く)
+      ax.plot(x,y)                  # axes object が一つのグラフを描画する
+      fig.show()
+      # グラフの保存
+      fname = 'images/p00.png'
+      fig.savefig(fname, format='png', dpi=70)
+    #+end_src
+
+    #+RESULTS[46455b4213427144e9be3379df617469fc2a482b]:
+    [[file:../static/blog/dat/img/DataFrame2021-p00.png]]
+
+    時系列グラフでは x 軸が日付・時間であることが多いだろう.
+    軸目盛の設定(locator, formatter)を軸に対して行う.
+
+    参考:
+    [[https://bunsekikobako.com/setting_ticks_by_matplotlib_dates/][matplotlib.datesで時系列データのグラフの軸目盛の設定をする | 分析小箱]]
+    [[https://qiita.com/yoinhu/items/e0039309a47c75dade05][時系列データの可視化：datetime型のx軸操作 - Qiita]]
+    [[https://www.delftstack.com/ja/howto/matplotlib/how-to-rotate-x-axis-tick-label-text-in-matplotlib/][Matplotlib で X 軸の目盛りラベルテキストを回転させる方法 | Delft スタック]]
+
+    #+begin_src python -n :results output :exports both :padline no :cache yes :noweb yes
+      import matplotlib.dates as mdates
+      # 目盛の指定
+      xloc = mdates.HourLocator(byhour=range(0,24,4))  # 0-24時間 まで, 4 時間おきに目盛
+      # ax は作成された axes object
+      ax.xaxis.set_major_locator(xloc)                 # minor_locator もある(補助目盛)
+      # x 軸の文字列 format の指定
+      xfmt = mdates.DateFormatter("%H:%M") # 目盛の書かせ方. ここでは 00:00 形式で
+      ax.xaxis.set_major_formatter(xfmt)
+      # x 軸の文字列を斜めに書くとき
+      labels = ax.get_xticklabels()
+      plt.setp(labels, rotation=45, fontsize=10)
+    #+end_src
+
+    その他の設定事項
+    #+begin_src python -n :results output :exports both :padline no :cache yes :noweb yes
+      import calendar
+      # ax は作成された axes object
+      ax.set_title('heart beats summary')
+
+      ax.set_xlabel('Date')
+      ax.set_ylabel('heart_beat')
+
+      dlst = calendar.monthrange(2021,4)[1]  # 月末日
+      ax.set_xlim(dt.datetime(2021,4,1), dt.datetime(2021,4,dlst))
+      ylim = (50,200)
+      ax.set_ylim(*ylim)
+    #+end_src
+
+    グラフ作成
+    #+begin_src python -n :results output :exports both :padline no :cache yes :noweb yes
+      # 積み上げ棒グラフなら
+      ax.bar(df.date, df.Out_of_Range)
+      ax.bar(df.date, df.Fat_Burn, bottom=df.Out_of_Range,color='green')
+      ax.bar(df.date, df.Cardio, bottom=df.Out_of_Range+df.Fat_Burn,color='orange')
+      ax.bar(df.date, df.Peak, bottom=df.Out_of_Range+df.Fat_Burn+df.Cardio,color='red')
+    #+end_src
+
+    #+begin_src python -n :results output :exports both :padline no :cache yes :noweb yes
+      # 描画
+      fig.show()
+      # 保存
+      fig.save("output.png", format="png", dpi=70)
+    #+end_src
+
+*** matplotlib による時系列グラフの作成
+
+    pandas でデータを dataframe に格納し, plt -> fig -> ax object を使って図を描画する.
+    典型的な一連の流れ.
+    #+begin_src python -n :results file :exports both :padline no :cache yes :noweb yes :epilogue return fname
+      import pandas as pd
+      import matplotlib.pyplot as plt
+      import matplotlib.dates as mdates
+
+      df = pd.read_csv('data/h.csv',parse_dates=[0])
+
+      fig = plt.figure(dpi=100, figsize=(4,3))
+      ax = fig.add_subplot(1,1,1)   # figure から axes object (1 行 1 列の 1 番目)
+      ax.plot(df.date, df.Out_of_Range)
+
+      fname = 'images/p01.png'
+      fig.show()
+      fig.savefig(fname)
+    #+end_src
+
+    #+RESULTS[fe8f61f2895ad2c26e4fac4e7274047b3f590d8e]:
+    [[file:../static/blog/dat/img/DataFrame2021-p01.png]]
+
+    横軸の文字が重なってよくわからん状態になっている. 何とかしないと.
+    locator, formatter を修正する.
+    DayLocator, DateFormatter を使う.
+
+    参考:
+    [[https://bunsekikobako.com/setting_ticks_by_matplotlib_dates/][matplotlib.datesで時系列データのグラフの軸目盛の設定をする | 分析小箱]]
+    [[https://qiita.com/jeta_taka/items/9e6b8c7c0fe1a86e2ae9][時系列プロットはじめました〜python編〜 - Qiita]]
+
+    #+begin_src python -n :results file :exports both :padline no :cache yes :noweb yes :epilogue return fname
+      import pandas as pd
+      import matplotlib.pyplot as plt
+      import matplotlib.dates as mdates
+
+      df = pd.read_csv('data/h.csv',parse_dates=[0])
+
+      fig = plt.figure(dpi=100, figsize=(5,3))
+      ax = fig.add_subplot(1,1,1)   # figure から axes object (1 行 1 列の 1 番目)
+      ax.plot(df.date, df.Out_of_Range)
+
+      # 横軸は時系列
+      xloc = mdates.DayLocator(bymonthday=None, interval=7)
+      xfmt = mdates.DateFormatter("%Y-%m-%d")
+      ax.xaxis.set_major_locator(xloc)
+      ax.xaxis.set_major_formatter(xfmt)
+      # 斜めに書く場合
+      labels = ax.get_xticklabels()
+      plt.setp(labels, rotation=45, fontsize=10)
+
+      fname = 'images/p02.png'
+      fig.show()
+      fig.savefig(fname)
+   #+end_src
+
+    #+RESULTS[735d52f50fc9a9b9257cbafdb69ff43d013c161d]:
+    [[file:../static/blog/dat/img/DataFrame2021-p02.png]]
+
+    横軸文字列はみ出してるんだけど.
+    plt.tight_layout() とすると自動で調整してくれるようだ. これは便利.
+
+    参考:
+    [[https://qiita.com/Tatejimaru137/items/4ee6a73114d07d85bfd7][matplotlibでグラフの文字サイズを大きくする - Qiita]]
+
+    #+begin_src python -n :results file :exports both :padline no :cache yes :noweb yes :epilogue return fname
+      import pandas as pd
+      import matplotlib.pyplot as plt
+      import matplotlib.dates as mdates
+
+      df = pd.read_csv('data/h.csv',parse_dates=[0])
+
+      fig = plt.figure(dpi=100, figsize=(5,3))
+      ax = fig.add_subplot(1,1,1)   # figure から axes object (1 行 1 列の 1 番目)
+      ax.plot(df.date, df.Out_of_Range)
+
+      # 横軸は時系列
+      xloc = mdates.DayLocator(bymonthday=None, interval=7)
+      xfmt = mdates.DateFormatter("%Y-%m-%d")
+      ax.xaxis.set_major_locator(xloc)
+      ax.xaxis.set_major_formatter(xfmt)
+      # 斜めに書く場合
+      labels = ax.get_xticklabels()
+      plt.setp(labels, rotation=45, fontsize=10)
+      # 配置をいい感じにする
+      plt.tight_layout()
+
+      fname = 'images/p03.png'
+      fig.show()
+      fig.savefig(fname)
+    #+end_src
+
+    #+RESULTS[9fc5ae689e2ada0b4993e16c9b9df064eae2d2c7]:
+    [[file:../static/blog/dat/img/DataFrame2021-p03.png]]
+
+    一つのグラフに複数のグラフを描く場合
+
+    参考:
+    [[https://qiita.com/Tatejimaru137/items/4ee6a73114d07d85bfd7][matplotlibでグラフの文字サイズを大きくする - Qiita]]
+
+    #+begin_src python -n :results file :exports both :padline no :cache yes :noweb yes :epilogue return fname
+      import pandas as pd
+      import matplotlib.pyplot as plt
+      import matplotlib.dates as mdates
+
+      df = pd.read_csv('data/h.csv',parse_dates=[0])
+
+      fig = plt.figure(dpi=100, figsize=(5,3))
+      ax = fig.add_subplot(1,1,1)   # figure から axes object (1 行 1 列の 1 番目)
+      ax.plot(df.date, df.Out_of_Range, label='out_of_range')
+      # そのまま書いてけばいい
+      ax.plot(df.date, df.Fat_Burn, label='fat_burn')
+      # 凡例が必要か？
+      ax.legend(fontsize=10)
+
+      # 横軸は時系列
+      xloc = mdates.DayLocator(bymonthday=None, interval=7)
+      xfmt = mdates.DateFormatter("%Y-%m-%d")
+      ax.xaxis.set_major_locator(xloc)
+      ax.xaxis.set_major_formatter(xfmt)
+      # 斜めに書く場合
+      labels = ax.get_xticklabels()
+      plt.setp(labels, rotation=45, fontsize=10)
+      # 配置をいい感じにする
+      plt.tight_layout()
+
+      fname = 'images/p04.png'
+      fig.show()
+      fig.savefig(fname)
+   #+end_src
+
+    #+RESULTS[e496529e7eacc9e70beace47e620536ca679265e]:
+    [[file:../static/blog/dat/img/DataFrame2021-p04.png]]
+
+    複数のグラフを揃えて描く場合
+    #+begin_src python -n :results file :exports both :padline no :cache yes :noweb yes :epilogue return fname
+      import pandas as pd
+      import matplotlib.pyplot as plt
+      import matplotlib.dates as mdates
+
+      df = pd.read_csv('data/h.csv',parse_dates=[0])
+
+      fig = plt.figure(dpi=100, figsize=(3,5))
+      ax1 = fig.add_subplot(2,1,1)   # figure から axes object (2 行 1 列の 1 番目)
+      ax1.plot(df.date, df.Out_of_Range)
+      # 二つ目のグラフ
+      ax2 = fig.add_subplot(2,1,2, sharex=ax1) # 2 行 1 列の 2 番目, ax1 の x 軸を共有する
+      ax2.plot(df.date, df.Fat_Burn, color="green", marker='.') # データに . つきのグラフにしてみる
+
+      # 一つ目のグラフの x 軸ラベルは要らない
+      ax1.tick_params(labelbottom=False)
+
+      # 横軸は時系列
+      xloc = mdates.DayLocator(bymonthday=None, interval=7)
+      xfmt = mdates.DateFormatter("%Y-%m-%d")
+      ax2.xaxis.set_major_locator(xloc)
+      ax2.xaxis.set_major_formatter(xfmt)
+      # 斜めに書く場合
+      labels = ax2.get_xticklabels()
+      plt.setp(labels, rotation=45, fontsize=10)
+
+      # title
+      ax1.set_title('out_of_range',fontsize=10)
+      ax2.set_title('fat_burn', fontsize=10)
+
+      # 配置をいい感じにする
+      plt.tight_layout()
+
+      fname = 'images/p05.png'
+      fig.show()
+      fig.savefig(fname)
+    #+end_src
+
+    #+RESULTS[1bb10bece5b16d502f7e8c66df1c45b31269d9a3]:
+    [[file:../static/blog/dat/img/DataFrame2021-p05.png]]
+
+*** plotline による時系列グラフの作成
+    Python での描画と言えば matplotlib だが,
+    ggplot2 のように, データ加工前の元々のデータでグラフを描けないんかなぁ. と思ったりもする.
+    元々のデータ構造はこんな感じなんだけど.
+    #+begin_src python -n :results output :exports both :padline no :cache yes :noweb yes
+      import pandas as pd
+      df = pd.read_csv("data/heart_beats_summary_2021-02.data",sep="\t",header=0, parse_dates=[0], usecols=[0,1,3])
+      print(df.head(5))
+    #+end_src
+
+    #+RESULTS[aa6d7cc69a0c4dc930d16e2fb2f866fd0381d6c7]:
+    :         date           cat   min
+    : 0 2021-02-01  Out_of_Range  1298
+    : 1 2021-02-01      Fat_Burn    93
+    : 2 2021-02-01        Cardio    15
+    : 3 2021-02-01          Peak     0
+    : 4 2021-02-02  Out_of_Range  1209
+
+    このデータを読み込んで cat ごとに色を変えてグラフを描きたい.
+
+    参考:
+    https://stackoverflow.com/questions/41494942/pandas-dataframe-groupby-plot
+    https://scentellegher.github.io/programming/2017/07/15/pandas-groupby-multiple-columns-plot.html
+
+    上の URL を見てみたが, うーん何かめんどくさそう.
+    更に調べてたら ggplot2 とほぼ同様の書き方でいける plotline というパッケージがあるのを見つけた.
+    これを使ったほうがいいかな？
+
+    [[https://anaconda.org/conda-forge/plotnine][Plotnine :: Anaconda.org]]
+
+    入ってなかったのでインストールする.
+    こんな風にインストールできるようだ:
+      shell@: conda install -c conda_forge plotnine
+
+    早速これでグラフを作ってみる.
+    #+begin_src python -n :results value file :exports both :padline no :cache yes :noweb yes :epilogue return fname
+      import pandas as pd
+      from plotnine import ggplot, geom_line, aes, ggsave
+      import plotnine
+
+      df = pd.read_csv("data/heart_beats_summary_2021-02.data",sep="\t",header=0, parse_dates=[0], usecols=[0,1,3])
+      p = ggplot() + geom_line(data=df, mapping=aes(x='date', y='min', color='cat'))
+      fname = 'images/p06.png'
+      ggsave(p,filename=fname, format='png',dpi=70)
+    #+end_src
+
+    #+RESULTS[d4a7f3eed9bac21b8220bb08f1dafe7dae9a2686]:
+    [[file:../static/blog/dat/img/DataFrame2021-p06.png]]
+
+    ggplot2 と同じじゃん...
+    ggplot2 に慣れてるなら結構いいかも？
+
+    参考:
+    [[https://ichi.pro/python-no-de-ta-shikakuka-pakke-ji-no-daitai-toshite-no-plotnine-no-shokai-76970624743422][Pythonのデータ視覚化パッケージの代替としてのPlotnineの紹介]]
+    [[https://plotnine.readthedocs.io/en/stable/index.html][A Grammar of Graphics for Python — plotnine 0.8.0 documentation]]
+
+    date の label を 45°回転
+    [[https://stackoverflow.com/questions/47714540/plotnine-rotating-labels][python - Plotnine rotating labels - Stack Overflow]]
+    #+begin_src python -n :results value file :exports both :padline no :cache yes :noweb yes :epilogue return fname
+      import pandas as pd
+      from plotnine import ggplot, geom_line, aes, ggsave, theme, element_text
+      import plotnine
+      df = pd.read_csv("data/heart_beats_summary_2021-02.data",sep="\t",header=0, parse_dates=[0], usecols=[0,1,3])
+      p = ggplot() + geom_line(data=df, mapping=aes(x='date', y='min', color='cat'))
+      p = p + theme(axis_text_x = element_text(rotation=45, hjust=1))
+      fname = 'images/py07.png'
+      ggsave(p,filename=fname, format='png',dpi=70)
+    #+end_src
+
+    #+RESULTS[fe1ce7aa35a4e0da2b1e5063857246103f9f6141]:
+    [[file:../static/blog/dat/img/DataFrame2021-py07.png]]
+
+    独立に図を描く
+    facet_wrap('~cat', nrow=4) # 'cat' ごとに 4 行のグラフを描く.
+    #+begin_src python -n :results value file :exports both :padline no :cache yes :noweb yes :epilogue return fname
+      import pandas as pd
+      from plotnine import ggplot, geom_line, aes, ggsave, theme, element_text, facet_wrap
+      import plotnine
+      df = pd.read_csv("data/heart_beats_summary_2021-02.data",sep="\t",header=0, parse_dates=[0], usecols=[0,1,3])
+      p = ggplot(data=df, mapping=aes(x='date',y='min',color='cat')) + geom_line()
+      p = p + theme(axis_text_x = element_text(rotation=45, hjust=1)) + facet_wrap('~cat',nrow=4)
+      fname = 'images/py08.png'
+      ggsave(p,filename=fname, format='png',dpi=70)
+    #+end_src
+
+    #+RESULTS[74fbdbc920c9b8eeb9f09c4f97e926e7c2b67e7a]:
+    [[file:../static/blog/dat/img/DataFrame2021-py08.png]]
+
+    割と素晴らしいかも.
+
+** Julia
+*** PyPlot(基礎)
+    PyPlot は, Matplotlib と同様の書き方が出来る. 標準の Plots よりも良いらしい？
+
+    参考:
+    [[https://www.eureka-moments-blog.com/entry/2020/09/06/102455][JuliaとMatplotlibでグラフを作る際のハマりポイントとサンプルプログラム集 - EurekaMoments]]
+    [[https://qiita.com/ttabata/items/96a0e172addfac690cca][Julia早引きノート［23］JuliaでのMatplotlibによるグラフ描画 - Qiita]]  --> matplotlib でも使えるよく使うパラメータ
+
+    テンプレートはこんな感じか
+    #+begin_src julia -n :results output file :exports both :padline no :cache yes :noweb yes :epilogue print(fname)
+      using PyPlot
+
+      # ダミーデータ
+      x = range(0,2π, step=0.1)  # 0 から 2π まで 0.1刻みでベクトルデータを作成
+      y = []
+      z = []
+      # sin と cos にする.
+      for i in x
+          push!(y,sin(i))
+          push!(z,cos(i))
+      end
+
+      # matplotlib と同様に書ける！！
+      fig = figure()
+      ax1 = fig.add_subplot(2,1,1)
+      ax1.plot(x,y)
+
+      ax2 = fig.add_subplot(2,1,2)
+      ax2.plot(x,z)
+
+      fig.tight_layout()
+      fname = "images/j00.png"
+      fig.savefig(fname)
+    #+end_src
+
+    #+RESULTS[18393b234b33a4bab9301b4bd5984dabe07b4bdf]:
+    [[file:../static/blog/dat/img/DataFrame2021-j00.png]]
+
+    PyPlot だとほぼ matplotlib と同じ要領でグラフを描けるようだ.
+    #+begin_src julia -n :results output :exports both :padline no :cache yes :noweb yes
+      # 折れ線の場合
+      plot(x,y, color="m", marker="o", markerfacecolor="r", linestyle="-", label=raw"$\sin(x)$")
+      # 色: b=blue, g=green, r=red, c=cyan, m=magenta, y=yellow, k=black,w=white
+      # マーカの種類: o=円, s=square, p=pentagon, *=star, +=プラス記号, D=ダイアモンド
+      # markerfacecolor=マーカの色
+      # linestyle=線の種類: -=実戦 --=破線, -.=破線(点入り) :=点線
+      legend()  # label の文字を凡例として使う.
+
+      # 棒グラフ
+      bar(x,y)
+
+      # ヒストグラム
+      hist(data)
+
+      # 散布図
+      scatter(x,y)
+
+      title("hoo")
+      xlabel("x label")
+      ylabel("y label")
+
+      grid(true)
+
+      savefig("hoge.png")
+
+      #x 目盛り
+      x_ticks_name([1,2,3], ["first","second","third"]) # 1,2,3 のとこに first, second, third
+
+      # 範囲
+      xlim(0, π)
+      ylim(0, nothing)  # 上限が無いばあい. nothing を使う.
+    #+end_src
+
+*** PyPlotによる時系列グラフの作成
+
+    Out_of_Range 列の時系列グラフの作成
+    #+begin_src julia -n :results output file :exports both :padline no :cache yes :noweb yes :epilogue print(fname)
+      using CSV, DataFrames, PyPlot
+      df = CSV.read("data/j.csv",DataFrame)
+
+      fig = figure(dpi=100, figsize=(4,3))
+      ax  = fig.add_subplot(1,1,1)
+      ax.plot(df.date, df.Out_of_Range)
+
+      fig.tight_layout()
+      fname="images/j01.png"
+      fig.savefig(fname)
+    #+end_src
+
+    #+RESULTS[93a603a445a02ddcd08aaccfcaa71924f6bf4a35]:
+    [[file:../static/blog/dat/img/DataFrame2021-j01.png]]
+
+    matplotlib と同じようにいけた...
+
+    横軸についても同じように行けるんだろうか.
+    Python の横軸に関する部分のソースコードは以下だけど.
+    #+begin_src python -n
+      import matplotlib.pyplot as plt
+      import matplotlib.dates as mdates
+      ...
+      xloc = mdates.DayLocator(bymonthday=None, interval=7)
+      xfmt = mdates.DateFormatter("%Y-%m-%d")
+      ax.xaxis.set_major_locator(xloc)
+      ax.xaxis.set_major_formatter(xfmt)
+      # 斜めに書く場合
+      labels = ax.get_xticklabels()
+      plt.setp(labels, rotation=45, fontsize=10)
+    #+end_src
+
+    matplotlib.dates で行けるのかも？
+    [[https://gist.github.com/gizmaa/7214002][Various Julia plotting examples using PyPlot · GitHub]]
+    #+begin_src julia -n :results output file :exports both :padline no :cache yes :noweb yes :epilogue print(fname)
+      using CSV, DataFrames, PyPlot
+      df = CSV.read("data/j.csv",DataFrame)
+
+      fig = figure(dpi=100, figsize=(4,3))
+      ax  = fig.add_subplot(1,1,1)
+      ax.plot(df.date, df.Out_of_Range)
+
+      xloc = matplotlib.dates.DayLocator(interval=7)  # bymonthly=None <-- None なんて知らんというエラーになってしまったのでここは変更
+      xfmt = matplotlib.dates.DateFormatter("%Y-%m-%d")
+      ax.xaxis.set_major_locator(xloc)
+      ax.xaxis.set_major_formatter(xfmt)
+
+      labels = ax.get_xticklabels()
+      plt.setp(labels, rotation=45, fontsize=10)
+
+      fig.tight_layout()
+      fname="images/j02.png"
+      fig.savefig(fname)
+    #+end_src
+
+    #+RESULTS[f8203db2919dd71585f2ec968de0dddc4623c434]:
+    [[file:../static/blog/dat/img/DataFrame2021-j02.png]]
+
+    行けたようだ.
+    同様に, 一つのグラフに複数のグラフを描く場合
+    #+begin_src julia -n :results output file :exports both :padline no :cache yes :noweb yes :epilogue print(fname)
+      using CSV, DataFrames, PyPlot
+      df = CSV.read("data/j.csv",DataFrame)
+
+      fig = figure(dpi=100, figsize=(5,3))
+      ax  = fig.add_subplot(1,1,1)
+      ax.plot(df.date, df.Out_of_Range, label="out_of_range")
+      ax.plot(df.date, df.Fat_Burn,     label="fat_burn")
+
+      ax.legend(fontsize=10)
+
+      xloc = matplotlib.dates.DayLocator(interval=7)  # bymonthly=None <-- None なんて知らんというエラー
+      xfmt = matplotlib.dates.DateFormatter("%Y-%m-%d")
+      ax.xaxis.set_major_locator(xloc)
+      ax.xaxis.set_major_formatter(xfmt)
+
+      labels = ax.get_xticklabels()
+      plt.setp(labels, rotation=45, fontsize=10)
+
+      fig.tight_layout()
+      fname="images/j04.png"
+      fig.savefig(fname)
+    #+end_src
+
+    #+RESULTS[a96854eb79ec4a4e90d2335dfe6ca3fe6c909604]:
+    [[file:../static/blog/dat/img/DataFrame2021-j04.png]]
+
+
+    複数のグラフを揃えて描く場合
+    #+begin_src julia -n :results output file :exports both :padline no :cache yes :noweb yes :epilogue print(fname)
+      using CSV, DataFrames, PyPlot
+      df = CSV.read("data/j.csv",DataFrame)
+
+      fig = figure(dpi=100, figsize=(3,5))
+      ax1  = fig.add_subplot(2,1,1)
+      ax1.plot(df.date, df.Out_of_Range, label="out_of_range")
+
+      ax2  = fig.add_subplot(2,1,2, sharex=ax1)
+      ax2.plot(df.date, df.Fat_Burn,     label="fat_burn", color="green", marker=".")
+
+      # 上のグラフの x 軸ラベルは要らない
+      ax1.tick_params(labelbottom=false)
+
+      # ax2 の x 軸ラベル
+      xloc = matplotlib.dates.DayLocator(interval=7)  # bymonthly=None <-- None なんて知らんというエラー
+      xfmt = matplotlib.dates.DateFormatter("%Y-%m-%d")
+      ax2.xaxis.set_major_locator(xloc)
+      ax2.xaxis.set_major_formatter(xfmt)
+      labels = ax2.get_xticklabels()
+      plt.setp(labels, rotation=45, fontsize=10)
+
+      # title
+      ax1.set_title("out_of_range", fontsize=10)
+      ax2.set_title("fat_burn",     fontsize=10)
+
+      fig.tight_layout()
+      fname="images/j05.png"
+      fig.savefig(fname)
+    #+end_src
+
+    #+RESULTS[3dfa04ec9a2eafcb2dc07620586cf5478ddf2bd1]:
+    [[file:../static/blog/dat/img/DataFrame2021-j05.png]]
+
+    同じ図ができた.
+    同じライブラリ使ってるから当然か.
+
+    PyPlot のたくさんの例
+    [[https://gist.github.com/gizmaa/7214002][Various Julia plotting examples using PyPlot · GitHub]]
+
+*** RCall(ggplot2)による時系列グラフの作成
+    RCall というのを使うと, R のコードが使えるらしい.
+    Julia 経由で ggplot2 を使ってグラフを描いてみる.
+
+    [[https://gist.github.com/genkuroki/e1def6d087fea3753b8dcd2cc2896d44][RCall.jl examples · GitHub]]
+
+    #+begin_src julia -n :results output file :exports both :padline no :cache yes :noweb yes :epilogue print(fname)
+      using CSV, DataFrames
+
+      df = CSV.read("data/heart_beats_summary_2021-02.data",delim="\t", DataFrame);
+
+      using RCall
+      R"""Sys.setenv(LANG="en")"""
+      @rimport base as R
+      @rlibrary ggplot2
+
+      p = ggplot(data=df) + geom_line(mapping=aes(x=:date, y=:min, color=:cat))
+      fname = "images/j06.png"
+      ggsave(p,file=fname,dpi=70)
+    #+end_src
+
+    [[file:../static/blog/dat/img/DataFrame2021-j06.png]]
+
+    #+begin_src julia -n :results output file :exports both :padline no :cache yes :noweb yes :epilogue print(fname)
+      using CSV, DataFrames
+
+      df = CSV.read("data/heart_beats_summary_2021-02.data",delim="\t", DataFrame);
+
+      using RCall
+      R"""Sys.setenv(LANG="en")"""
+      @rimport base as R              # org-babel でここがエラー？
+      @rlibrary ggplot2               # org-babel でここがエラー？
+
+      p = ggplot(data=df) + geom_line(mapping=aes(x=:date, y=:min, color=:cat))
+      p = p + facet_wrap("~cat",nrow=4)   # rotation=45 は使えないようだ.
+      fname = "images/j07.png"
+      ggsave(p,file=fname,dpi=70)
+    #+end_src
+
+    [[file:../static/blog/dat/img/DataFrame2021-j07.png]]
+
+

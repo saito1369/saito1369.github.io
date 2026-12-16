@@ -1,0 +1,106 @@
+baseURL = 'https://saito1369.github.io/'
+languageCode = 'ja'
+title = 'easy cure'
+theme = 'simple-frame'
+hasCJKLanguage = true
+enableRobotsTXT = true
+
+[pagination]
+  pagerSize = 10
+
+[taxonomies]
+  tag = 'tags'
+  category = 'categories'
+  archive = 'archives'
+
+# 現行 Octopress の URL 構造を維持するためのパーマリンク設定
+[permalinks]
+  search = '/search/'
+  [permalinks.page]
+    blog = '/blog/:year-:month-:day-:slugorcontentbasename.html'
+  [permalinks.term]
+    categories = '/blog/categories/:slug/'
+  [permalinks.taxonomy]
+    categories = '/blog/categories/'
+
+# 現行の /atom.xml 互換フィードを出力
+[outputFormats]
+  [outputFormats.RSS]
+    mediatype = 'application/rss+xml'
+    baseName = 'atom'
+
+[outputs]
+  home = ['HTML', 'RSS']
+
+[markup]
+  [markup.goldmark]
+    [markup.goldmark.renderer]
+      unsafe = true
+    [markup.goldmark.extensions]
+      [markup.goldmark.extensions.passthrough]
+        enable = true
+        [markup.goldmark.extensions.passthrough.delimiters]
+          block = [['\[', '\]'], ['$$', '$$']]
+          inline = [['\(', '\)'], ['$', '$']]
+  [markup.highlight]
+    style = 'github'
+    guessSyntax = true
+  [markup.tableOfContents]
+    startLevel = 1
+    endLevel = 3
+    ordered = false
+
+[Params]
+  Subtitle = 'on github pages'
+  description = 'memo'
+  author = 'saito1369'
+  mainSections = ['blog']
+  post_meta = ['date', 'categories', 'taglist']
+  dateformat = '2006-01-02'
+  toc = true
+  pager = true
+  mathjax = true
+
+[Params.sidebar]
+  home = 'right'
+  list = 'right'
+  single = 'right'
+  widgets = ['search', 'recent', 'categories', 'archives']
+
+[Params.widgets]
+  recent_num = 5
+  categories_counter = true
+  tags_counter = true
+
+[related]
+  includeNewer = true
+[[related.indices]]
+  name = 'tags'
+  weight = 80
+[[related.indices]]
+  name = 'categories'
+  weight = 60
+
+[[menu.main]]
+  identifier = 'home'
+  name = 'Home'
+  url = '/'
+  weight = 10
+
+[[menu.main]]
+  identifier = 'archives'
+  name = 'Archives'
+  url = '/blog/archives/'
+  weight = 20
+
+[[menu.main]]
+  identifier = 'categories'
+  name = 'Categories'
+  url = '/blog/categories/'
+  weight = 30
+
+[[menu.main]]
+  identifier = 'about'
+  name = 'About'
+  url = '/about/'
+  weight = 40
